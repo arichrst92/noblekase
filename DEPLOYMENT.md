@@ -5,6 +5,21 @@
 Panduan ini bisa diikuti dari atas ke bawah di VPS yang benar-benar kosong.
 Untuk deploy tanpa Docker (Node + PM2), lihat [`DEPLOYMENT_NATIVE.md`](./DEPLOYMENT_NATIVE.md).
 
+> **Jalur cepat (disarankan).** Sejak Sprint 9 ada skrip satu-perintah
+> `scripts/deploy.sh` yang merangkum build → migrasi → seed → nyalakan stack,
+> plus service `tools` ber-profil di compose untuk migrasi/seed (tidak perlu lagi
+> membangun image bantu manual). Alur ringkasnya ada di
+> [`docs/PANDUAN-DEPLOY.md`](./docs/PANDUAN-DEPLOY.md). Dokumen DEPLOYMENT.md ini
+> adalah referensi mendalam — langkah manual di bawah tetap berlaku bila ingin
+> mengerjakannya sendiri tanpa skrip.
+
+> **Catatan e-commerce (Sprint 9).** Situs kini toko online penuh: pembayaran
+> **Xendit**, pengiriman **Biteship**, keranjang + checkout, akun pelanggan
+> opsional, dan reservasi stok. Konfigurasi & webhook khusus toko ada di
+> **Bagian 10** di bawah. Collection & tabel baru (`orders`, `customers`, field
+> harga/stok/berat, `shipping-settings`, dll) **wajib** masuk migrasi — lihat
+> Bagian 4.3.
+
 ---
 
 ## Peta stack
@@ -154,6 +169,16 @@ Semuanya bisa diisi belakangan lewat admin di **System → API Keys & Integrasi*
 (hanya super-admin), dan nilai dari CMS menggantikan nilai di `.env`. Klien
 tidak perlu menyentuh berkas `.env` untuk itu.
 
+**Khusus toko (Sprint 9)** — juga bisa diisi lewat CMS, kecuali bila disebut:
+
+| Variabel | Catatan |
+|---|---|
+| `XENDIT_SECRET_KEY` | Pembayaran. Pakai key **TEST** saat UAT, **LIVE** saat go-live. |
+| `XENDIT_WEBHOOK_TOKEN` | Verifikasi callback Xendit. |
+| `BITESHIP_API_KEY` | Ongkir, resi, tracking. |
+| `BITESHIP_WEBHOOK_SECRET` | Rahasia buatan sendiri; dipasang di URL webhook Biteship (`?key=…`). |
+| `RESEND_API_KEY` | **Sebaiknya tetap di `.env`** — email konfirmasi order dikirim lewat key ini. |
+
 `ADMIN_EMAIL` / `ADMIN_PASSWORD` diisi sementara untuk Bagian 5, lalu
 `ADMIN_PASSWORD` **dikosongkan lagi**.
 
@@ -254,12 +279,27 @@ Stage `runner` hanya berisi output standalone. Tidak ada `pnpm`, tidak ada CLI
 `docker compose exec app pnpm migrate` **pasti gagal** — bukan karena salah
 konfigurasi, melainkan karena berkasnya memang tidak ada di image.
 
-Solusinya: bangun image bantu dari stage `builder`, yang punya `node_modules`
-lengkap, seluruh `src/`, dan CLI `payload`.
+**Cara termudah (Sprint 9):** sudah ada stage `tools` di `Dockerfile` dan
+service `tools` ber-profil di `docker-compose.yml`. Service ini tidak ikut
+`docker compose up` biasa, dan menjalankan perintah apa pun di jaringan +
+environment yang sama dengan app:
 
 ```bash
 cd /opt/noblekase
-docker build --target builder -t noblekase-tools:latest .
+docker compose --profile tools run --rm tools pnpm payload migrate
+docker compose --profile tools run --rm tools pnpm seed
+```
+
+`scripts/deploy.sh` memakai ini secara otomatis. Sisa Bagian 4–5 di bawah
+menjelaskan cara manual (image bantu) untuk pemahaman & kasus khusus — keduanya
+setara.
+
+**Cara manual:** bangun image bantu dari stage `builder` (atau `tools`), yang
+punya `node_modules` lengkap, seluruh `src/`, dan CLI `payload`.
+
+```bash
+cd /opt/noblekase
+docker build --target tools -t noblekase-tools:latest .
 
 # Nama network Docker = <nama-folder>_<nama-network>. Pastikan dulu:
 docker network ls | grep noblekase        # umumnya: noblekase_noblekase
@@ -295,10 +335,17 @@ mendaftarkan ketiganya):
 | `20260713_070721__.ts` | 13 Jul 2026 |
 
 Masalahnya: **collection dan global berubah cukup banyak setelah tanggal itu**
-dan belum ada migrasi baru. Perubahan pasca-13 Juli tercatat di `git log` pada
-`src/collections/Slides.ts`, `Media.ts`, `Users.ts`, `Products.ts`, `Articles.ts`,
-serta `src/globals/Header.ts`, `Footer.ts`, `pages/PageHome.ts`. Di development
-hal ini tidak terasa karena push menutupi selisihnya.
+dan belum ada migrasi baru. Selain perubahan Sprint awal, **Sprint 9 menambah
+banyak skema e-commerce** yang belum masuk migrasi sama sekali:
+
+- Collection baru: `orders`, `customers` (collection auth kedua).
+- Global baru: `shipping-settings`.
+- Field baru di `products`: `price`, `compareAtPrice`, `stock`, `weightGrams`.
+- Field `stockReleased` di `orders`, serta field Xendit/Biteship di Integrations.
+
+Di development hal ini tidak terasa karena push menutupi selisihnya. **Buat
+migrasinya di mesin dev lebih dulu** (Opsi A di bawah) sebelum deploy — tanpa itu
+database server baru kekurangan seluruh tabel toko dan aplikasi gagal.
 
 > ⚠️ Artinya `pnpm migrate` di server baru kemungkinan besar menghasilkan skema
 > yang **tidak sama** dengan kode yang sedang berjalan, dan gejalanya berupa
@@ -843,7 +890,76 @@ docker compose exec postgres psql -U noblekase -d noblekase -c '\dt' | grep -i -
 
 ---
 
-## 10. Verifikasi sebelum menyatakan live
+## 10. E-commerce (Sprint 9) — pembayaran, pengiriman, akun
+
+Toko online memakai dua layanan eksternal. Keduanya dikonfigurasi **setelah**
+stack hidup dan HTTPS aktif.
+
+### 10.1 Kredensial (di `/admin` atau `.env`)
+
+Buka **Admin → System → API Keys & Integrasi** (super-admin), tab terkait:
+
+| Tab | Isi |
+|---|---|
+| Pembayaran (Xendit) | `xenditSecretKey` (LIVE), `xenditWebhookToken` |
+| Pengiriman (Biteship) | `biteshipApiKey`, `biteshipWebhookSecret` (sama persis dengan yang dipakai di URL webhook) |
+| Email (Resend) | `resendApiKey` — **pastikan juga ada di `.env`** agar email konfirmasi terkirim |
+
+Nilai CMS menggantikan `.env`. Pakai key **TEST** saat UAT, ganti **LIVE** saat
+benar-benar go-live.
+
+### 10.2 Alamat gudang asal (wajib untuk ongkir)
+
+**Admin → Penjualan → Pengaturan Pengiriman:** isi nama & telepon pengirim,
+alamat gudang, kode pos, daftar kurir, dan **Origin Area ID** Biteship. Tanpa
+Origin Area ID, ongkir tidak bisa dihitung dan checkout buntu. Cara mendapatkan
+ID: ketik kecamatan gudang di kolom area pada halaman checkout dan lihat format
+ID yang muncul, atau ambil dari dashboard Biteship.
+
+### 10.3 Daftarkan webhook
+
+Di dashboard masing-masing layanan, arahkan webhook ke domain produksi:
+
+| Layanan | URL | Peran |
+|---|---|---|
+| Xendit | `https://noblekase.co.id/api/webhooks/xendit` | Menandai order lunas → buat resi → email |
+| Biteship | `https://noblekase.co.id/api/webhooks/biteship?key=<BITESHIP_WEBHOOK_SECRET>` | Update status tracking |
+
+> Webhook hanya berfungsi di domain publik ber-HTTPS. Di localhost tidak akan
+> menerima callback — untuk uji lokal pakai tunnel (cloudflared/ngrok).
+
+Tidak perlu aturan khusus di Caddy — kedua endpoint adalah route Next biasa dan
+menang atas catch-all Payload (pola yang sama dengan `/api/search` & `/api/ai/chat`).
+
+### 10.4 Perilaku stok & refund (yang perlu dipahami operator)
+
+- **Reservasi stok:** stok dikurangi atomik **saat checkout**, bukan saat bayar.
+  Dua pembeli tidak bisa sama-sama mengambil unit terakhir.
+- Order yang **kedaluwarsa/gagal** otomatis mengembalikan stok (via webhook).
+  Checkout yang ditinggalkan menahan stok sampai invoice Xendit kedaluwarsa
+  (default 24 jam), lalu dilepas otomatis.
+- **Refund / batal:** ubah `paymentStatus` ke `refunded` atau `fulfillmentStatus`
+  ke `cancelled` di admin → stok dikembalikan otomatis (sekali, dijaga flag
+  `stockReleased`). Refund uang-nya sendiri dilakukan di dashboard Xendit, bukan
+  dari sini.
+
+### 10.5 Akun pelanggan
+
+Collection `customers` adalah collection auth **kedua** (terpisah dari `users`
+admin). Pelanggan daftar/masuk di `/akun/daftar` & `/akun/masuk`; mereka tidak
+pernah bisa masuk panel `/admin`. Riwayat pesanan dicocokkan per email, jadi
+tidak perlu konfigurasi tambahan di server.
+
+### 10.6 UAT transaksi
+
+Sebelum mengumumkan toko, lakukan satu transaksi **test** end-to-end dengan key
+TEST: tambah ke keranjang → checkout → bayar (kartu test Xendit) → cek order jadi
+`paid` di admin → cek resi terbit → lacak di `/lacak`. Lalu ganti ke key LIVE dan
+ulangi dengan nominal kecil + refund. Checklist lengkap di `docs/UAT-CHECKLIST.md`.
+
+---
+
+## 11. Verifikasi sebelum menyatakan live
 
 Jalankan [`docs/UAT-CHECKLIST.md`](./docs/UAT-CHECKLIST.md) secara utuh —
 halaman publik ID & EN, perpindahan bahasa, tampilan mobile, pencarian &
