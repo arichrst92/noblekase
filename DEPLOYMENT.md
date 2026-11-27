@@ -676,7 +676,7 @@ Hal yang harus diketahui sebelum memasang cron:
 | `rclone` | Wajib sudah dikonfigurasi. Script pakai `set -euo pipefail`, jadi tanpa remote `r2` seluruh backup gagal di langkah upload. |
 | Enkripsi | Aktif hanya bila `BACKUP_GPG_PASSPHRASE` ada di environment |
 | Kredensial DB | Dibaca dari environment shell, **bukan** dari `.env`. Tanpa itu jatuh ke default `noblekase`/`noblekase`. |
-| Restore | Tidak ada. Script ini hanya membuat backup. |
+| Restore | `scripts/restore.sh` — lihat 8.5. |
 
 Setup:
 
@@ -708,50 +708,36 @@ tar -czf /opt/noblekase/backups/uploads_$(date +%Y%m%d_%H%M%S).tar.gz \
   -C /opt/noblekase uploads/
 ```
 
-### 8.5 Restore (manual — tidak ada script-nya)
+### 8.5 Restore — `scripts/restore.sh`
 
-Tidak ada subperintah restore di mana pun dalam repo. Prosedurnya dijalankan
-tangan per tangan.
+Pasangan `backup.sh`. Membaca format yang sama (`db_*.dump`, `uploads_*.tar.gz`,
+opsional `.gpg`). Variabel `BACKUP_GPG_PASSPHRASE`, `POSTGRES_USER`, dan
+`POSTGRES_DB` dibaca dari environment shell seperti `backup.sh`.
 
 ```bash
 cd /opt/noblekase
+chmod +x scripts/restore.sh
 
-# 1. Ambil dump. Bila dari R2:
-rclone copy r2:noblekase-backup/2026/07/db_20260718_020000.dump.gpg /tmp/
+# Daftar backup di R2
+scripts/restore.sh --list
 
-# 2. Dekripsi bila terenkripsi GPG (akan menanyakan passphrase)
-gpg --decrypt /tmp/db_20260718_020000.dump.gpg > /tmp/db.dump
+# UJI RESTORE (aman — produksi tidak disentuh): restore ke database terpisah
+scripts/restore.sh --from-r2 20261127_020000 --db-only --target-db noblekase_restoretest
 
-# 3. Hentikan app supaya tidak ada koneksi yang menulis saat restore
-docker compose stop app
+# Restore produksi dari R2 (database + uploads). Minta ketik RESTORE.
+scripts/restore.sh --from-r2 20261127_020000
 
-# 4. Salin dump ke container Postgres
-docker compose cp /tmp/db.dump postgres:/tmp/db.dump
-
-# 5. Restore. --clean --if-exists membuang objek lama lebih dulu;
-#    tanpa itu restore gagal karena tabelnya sudah ada.
-docker compose exec -T postgres pg_restore \
-  -U noblekase -d noblekase --clean --if-exists /tmp/db.dump
-
-# 6. Berkas gambar — hanya bila folder uploads ikut hilang
-tar -xzf /tmp/uploads_20260718_020000.tar.gz -C /opt/noblekase/
-chown -R 1001:1001 /opt/noblekase/uploads
-
-# 7. Nyalakan lagi
-docker compose start app
-docker compose logs -f --tail=50 app
+# Dari berkas lokal
+scripts/restore.sh --db ./db_20261127_020000.dump.gpg --uploads ./uploads_20261127_020000.tar.gz.gpg
 ```
 
-Restore ke database yang benar-benar kosong (misalnya saat pindah server):
-buang `--clean --if-exists` dan pastikan role `noblekase` sudah dibuat lebih
-dulu — `pg_restore` tidak membuat owner-nya sendiri.
+Pengaman bawaan saat restore produksi: dump database saat ini disimpan dulu ke
+`backups/pre-restore_*.dump`, app dihentikan selama restore lalu dinyalakan
+lagi, dan folder `uploads` lama dipindah ke `uploads.pre-restore_*` (bukan
+dihapus). Mode `--target-db` tidak pernah menyentuh database atau berkas
+produksi — pakai ini untuk **uji restore rutin** (mis. sebulan sekali).
 
-```bash
-docker compose exec postgres psql -U noblekase -d noblekase -c "SELECT count(*) FROM products;"
-```
-
-> Uji prosedur ini **sebelum** dibutuhkan. Backup yang belum pernah di-restore
-> belum bisa disebut backup.
+> Backup yang belum pernah di-restore belum bisa disebut backup.
 
 ### 8.6 Rollback
 
@@ -988,9 +974,55 @@ Uji manual: perintah `curl` yang sama tanpa `>/dev/null` harus membalas JSON
 `{"checked":…,"expired":…,"skipped":…}`. Balasan `503 not-configured` berarti
 `CRON_SECRET` belum terbaca container.
 
+### 10.8 Reset password pelanggan
+
+Pelanggan bisa minta tautan reset di `/akun/lupa` (tautan di bawah form masuk).
+Email dikirim lewat Resend memakai key dari Admin → API Keys (atau
+`RESEND_API_KEY`) — **tanpa key Resend, email reset tidak terkirim.** Tautan
+berlaku 1 jam dan membuka `/akun/reset`.
+
+### 10.9 Halaman kebijakan (legal)
+
+`pnpm seed:content` membuat **kerangka** halaman `privacy`, `terms`, `returns`
+(Pengembalian), dan `shipping` (Pengiriman) — hanya judul bagian, bukan teks
+hukum. Isi final wajib ditulis klien di Admin → Pages. Seed tidak menimpa
+halaman yang sudah ada, jadi pada server yang sudah pernah di-seed:
+tambahkan halaman `returns` & `shipping` lewat admin (atau jalankan ulang
+`seed:content` — hanya yang belum ada yang dibuat), lalu tambahkan tautannya di
+Admin → Footer → Legal Links. Kerangka lama `privacy`/`terms` masih menyebut
+marketplace — perbarui isinya.
+
 ---
 
-## 11. Verifikasi sebelum menyatakan live
+## 11. Fitur AI admin (Sprint 6)
+
+Semua fitur AI memakai key Groq (Admin → API Keys atau `GROQ_API_KEY`), batas
+anggaran bulanan yang sama dengan chatbot (Site Settings → AI, otomatis reset
+tiap bulan WIB), dan rate limit `RATE_LIMIT_AI_ADMIN` (default 10/menit per
+admin). Hanya **Super Admin** dan **Content Editor** yang bisa memakainya.
+
+| Fitur | Tempat | Flag env |
+|---|---|---|
+| Draf artikel Journal | Sidebar admin → **✦ AI Studio** | `FEATURE_AI_BLOG_DRAFT` |
+| Market Intel (analisis katalog & penjualan sendiri) | AI Studio | `FEATURE_AI_MARKET_INTEL` |
+| Terjemahkan ID → EN | Sidebar halaman edit Produk, Artikel, Halaman | `FEATURE_AI_AUTO_TRANSLATE` |
+| Chatbot pengunjung | Gelembung chat situs | `FEATURE_AI_CHATBOT` |
+
+Isi `false` pada flag untuk mematikan fitur. Catatan perilaku:
+
+- **Draf artikel** selalu berstatus *AI Draft — Pending Review* dan tidak tayang
+  sampai editor mengubahnya ke Published. Cover sementara diambil dari foto
+  produk terkait — ganti saat meninjau.
+- **Terjemahan** default hanya mengisi field English yang masih kosong;
+  centang "Timpa" untuk menerjemahkan ulang. Simpan dokumen dulu sebelum
+  menekan tombol (halaman dimuat ulang setelahnya).
+- **Market Intel** hanya membaca data milik toko (harga, stok, order lunas).
+  Tidak ada data pasar/kompetitor — hasilnya bahan pertimbangan, bukan
+  keputusan otomatis.
+
+---
+
+## 12. Verifikasi sebelum menyatakan live
 
 Jalankan [`docs/UAT-CHECKLIST.md`](./docs/UAT-CHECKLIST.md) secara utuh —
 halaman publik ID & EN, perpindahan bahasa, tampilan mobile, pencarian &

@@ -85,10 +85,21 @@ export default buildConfig({
         Icon: "@/components/admin/Icon#Icon",
       },
       // Kredit pembuat, menempel di bagian bawah sidebar.
-      afterNavLinks: ["@/components/admin/PoweredBy#PoweredBy"],
+      afterNavLinks: [
+        // Sprint 6 — tautan ke AI Studio (draf artikel & market intel).
+        "@/components/admin/AINavLink#AINavLink",
+        "@/components/admin/PoweredBy#PoweredBy",
+      ],
       // Kredit yang sama di bawah form login (Payload merender slot ini
       // tepat setelah form).
       afterLogin: ["@/components/admin/PoweredBy#PoweredByLogin"],
+      views: {
+        // /admin/ai-studio — Blog Draft AI + Market Intel (Sprint 6).
+        aiStudio: {
+          Component: "@/components/admin/AIStudioView#AIStudioView",
+          path: "/ai-studio",
+        },
+      },
     },
     livePreview: {
       breakpoints: [

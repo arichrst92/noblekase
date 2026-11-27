@@ -2,11 +2,10 @@
  * JsonLd — structured data (schema.org) untuk Google.
  * Dibuat oleh: PT Solusi Inovasi Bangsa (https://ide.asia)
  *
- * Catatan penting soal Product: rich result produk Google umumnya
- * membutuhkan harga & ketersediaan. Noblekase tidak menjual langsung
- * (pembelian lewat marketplace), jadi kita mengirim data produk tanpa
- * `offers`. Ini tetap membantu Google memahami halaman, tetapi jangan
- * berharap muncul rich snippet harga/rating.
+ * Product: sejak Sprint 9 Noblekase menjual langsung, jadi produk yang punya
+ * harga dikirim lengkap dengan `offers` (harga IDR + ketersediaan dari stok).
+ * Ini syarat rich result harga di Google. Produk tanpa harga tetap dikirim
+ * tanpa `offers`.
  */
 
 import { defaultLocale, localePath, type Locale } from "@/lib/i18n";
@@ -95,6 +94,8 @@ export function ProductJsonLd({
   category,
   sku,
   brand = "Noblekase",
+  price,
+  stock,
 }: {
   name: string;
   description?: string;
@@ -103,7 +104,28 @@ export function ProductJsonLd({
   category?: string;
   sku?: string;
   brand?: string;
+  /** Harga Rupiah (integer). Tanpa harga → tanpa offers. */
+  price?: number;
+  /** Stok saat ini; 0 → OutOfStock. */
+  stock?: number;
 }) {
+  const offers =
+    typeof price === "number" && price > 0
+      ? {
+          offers: {
+            "@type": "Offer",
+            url: abs(path),
+            priceCurrency: "IDR",
+            price: String(price),
+            availability:
+              typeof stock === "number" && stock <= 0
+                ? "https://schema.org/OutOfStock"
+                : "https://schema.org/InStock",
+            itemCondition: "https://schema.org/NewCondition",
+            seller: { "@type": "Organization", name: brand },
+          },
+        }
+      : {};
   return (
     <JsonLdScript
       data={{
@@ -116,6 +138,7 @@ export function ProductJsonLd({
         ...(category ? { category } : {}),
         ...(sku ? { sku } : {}),
         brand: { "@type": "Brand", name: brand },
+        ...offers,
       }}
     />
   );

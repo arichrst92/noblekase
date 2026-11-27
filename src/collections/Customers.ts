@@ -15,6 +15,7 @@
 
 import type { CollectionConfig } from "payload";
 import { cmsRole, isAdminOrEditor } from "@/lib/access";
+import { resetPasswordHtml, resetPasswordSubject } from "@/lib/accountEmail";
 
 /** Admin CMS, atau pelanggan itu sendiri. */
 const adminOrSelf = ({ req: { user } }: { req: { user: unknown } }) => {
@@ -35,6 +36,13 @@ export const Customers: CollectionConfig = {
     cookies: {
       sameSite: "Lax",
       secure: process.env.NODE_ENV === "production",
+    },
+    // Bila endpoint bawaan /api/customers/forgot-password dipanggil langsung,
+    // tautan tetap menuju halaman frontend (pelanggan tidak punya akses admin).
+    // Jalur utama ada di /api/account/forgot.
+    forgotPassword: {
+      generateEmailSubject: () => resetPasswordSubject("id"),
+      generateEmailHTML: (args) => resetPasswordHtml(args?.token ?? "", "id"),
     },
   },
   admin: {

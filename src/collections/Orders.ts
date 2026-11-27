@@ -70,6 +70,18 @@ export const Orders: CollectionConfig = {
       },
     },
 
+    {
+      // Bahasa pembeli saat checkout — menentukan bahasa email konfirmasi.
+      name: "buyerLocale",
+      type: "select",
+      defaultValue: "id",
+      options: [
+        { label: "Indonesia", value: "id" },
+        { label: "English", value: "en" },
+      ],
+      admin: { position: "sidebar", readOnly: true },
+    },
+
     // === STATUS (sidebar, untuk operasional cepat) ===
     {
       name: "paymentStatus",

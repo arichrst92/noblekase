@@ -29,6 +29,7 @@ import {
   MAX_QTY_PER_ITEM,
 } from "@/lib/commerce";
 import { maybeSweepStaleOrders } from "@/lib/orderSweeper";
+import { mergeAddress, type StoredAddress } from "@/lib/savedAddress";
 
 export const maxDuration = 30;
 
@@ -59,6 +60,8 @@ interface CheckoutBody {
    */
   expectedSubtotal?: number;
   expectedShippingCost?: number;
+  /** Pelanggan login: simpan alamat ini ke akunnya. */
+  saveAddress?: boolean;
   locale?: string;
 }
 
@@ -411,6 +414,8 @@ export async function POST(request: Request) {
       data: {
         paymentStatus: "pending",
         fulfillmentStatus: "pending",
+        // Bahasa pembeli — dipakai email konfirmasi.
+        buyerLocale: locale,
         ...(customerId ? { customer: Number(customerId) } : {}),
         // Semua field wajib sudah divalidasi di atas (array `required`), jadi
         // non-null assertion di sini aman dan memuaskan tipe generated Payload.
@@ -446,6 +451,42 @@ export async function POST(request: Request) {
     // Order gagal dibuat setelah stok di-reserve — kembalikan agar tidak hilang.
     await restoreItems(payload, orderItems).catch(() => {});
     return bad(m(locale, "createFailed"), 500);
+  }
+
+  // Simpan alamat ke akun bila diminta (gagal-aman, tidak menghambat bayar).
+  if (customerId && body.saveAddress) {
+    try {
+      const cust: any = await payload.findByID({
+        collection: "customers",
+        id: customerId as number,
+        depth: 0,
+        overrideAccess: true,
+      });
+      const addresses = mergeAddress(
+        (cust?.addresses ?? []) as StoredAddress[],
+        {
+          recipientName: a.recipientName!,
+          phone: a.phone!,
+          addressLine: a.addressLine!,
+          province: a.province!,
+          city: a.city!,
+          district: a.district,
+          postalCode: a.postalCode!,
+          biteshipAreaId: a.biteshipAreaId,
+        },
+      );
+      await payload.update({
+        collection: "customers",
+        id: customerId as number,
+        overrideAccess: true,
+        data: {
+          addresses,
+          ...(cust?.phone ? {} : { phone: c.phone }),
+        } as never,
+      });
+    } catch (err) {
+      console.error("Gagal menyimpan alamat ke akun:", err);
+    }
   }
 
   // 2. URL redirect — asal dari request, fallback ke env.

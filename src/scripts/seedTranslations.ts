@@ -643,6 +643,8 @@ const footerLinkID: Record<string, string> = {
   "/dukungan": "Dukungan",
   "/privacy": "Privacy",
   "/terms": "Terms",
+  "/returns": "Pengembalian",
+  "/shipping": "Pengiriman",
   "/sitemap.xml": "Sitemap",
 };
 
@@ -658,6 +660,8 @@ const footerLinkEN: Record<string, string> = {
   "/dukungan": "Support",
   "/privacy": "Privacy",
   "/terms": "Terms",
+  "/returns": "Returns",
+  "/shipping": "Shipping",
   "/sitemap.xml": "Sitemap",
 };
 
@@ -734,9 +738,14 @@ const pageEN: Record<string, { title: string; blocks: BlockEN[] }> = {
         items: [
           { title: "The data we collect", description: LEGAL_ITEM_NOTE_EN },
           { title: "How the data is used", description: LEGAL_ITEM_NOTE_EN },
+          {
+            title: "Order data & shipping addresses",
+            description: LEGAL_ITEM_NOTE_EN,
+          },
           { title: "Cookies & analytics", description: LEGAL_ITEM_NOTE_EN },
           {
-            title: "Third parties (marketplaces & analytics services)",
+            title:
+              "Third parties (Xendit payments, Biteship shipping, analytics)",
             description: LEGAL_ITEM_NOTE_EN,
           },
           {
@@ -756,7 +765,7 @@ const pageEN: Record<string, { title: string; blocks: BlockEN[] }> = {
         eyebrow: "Legal",
         headline: "Terms & Conditions",
         subheadline:
-          "Terms of use for the Noblekase site. Purchases are subject to the terms of each marketplace.",
+          "Terms of use for the Noblekase site and direct purchases.",
       },
       {
         blockType: "numberedList",
@@ -768,13 +777,75 @@ const pageEN: Record<string, { title: string; blocks: BlockEN[] }> = {
             title: "Product information & availability",
             description: LEGAL_ITEM_NOTE_EN,
           },
+          { title: "Orders & payment", description: LEGAL_ITEM_NOTE_EN },
           {
-            title: "Buying through marketplaces",
+            title: "Prices & shipping fees",
             description: LEGAL_ITEM_NOTE_EN,
           },
+          { title: "Shipping", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Returns & refunds", description: LEGAL_ITEM_NOTE_EN },
           { title: "Warranty", description: LEGAL_ITEM_NOTE_EN },
           { title: "Intellectual property", description: LEGAL_ITEM_NOTE_EN },
           { title: "Changes to these terms", description: LEGAL_ITEM_NOTE_EN },
+        ],
+      },
+    ],
+  },
+  returns: {
+    title: "Returns Policy",
+    blocks: [
+      {
+        blockType: "hero",
+        eyebrow: "Legal",
+        headline: "Returns Policy",
+        subheadline:
+          "Terms for returning items and refunds on Noblekase purchases.",
+      },
+      {
+        blockType: "numberedList",
+        eyebrow: "Page Contents",
+        headline: "Sections still to be completed",
+        items: [
+          { title: "Items eligible for return", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Return window", description: LEGAL_ITEM_NOTE_EN },
+          { title: "How to request a return", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Return shipping costs", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Refund process & timing", description: LEGAL_ITEM_NOTE_EN },
+          {
+            title: "Damaged or wrong items",
+            description: LEGAL_ITEM_NOTE_EN,
+          },
+        ],
+      },
+    ],
+  },
+  shipping: {
+    title: "Shipping Policy",
+    blocks: [
+      {
+        blockType: "hero",
+        eyebrow: "Legal",
+        headline: "Shipping Policy",
+        subheadline:
+          "How Noblekase orders are shipped: couriers, processing time, and tracking.",
+      },
+      {
+        blockType: "numberedList",
+        eyebrow: "Page Contents",
+        headline: "Sections still to be completed",
+        items: [
+          {
+            title: "Service areas & available couriers",
+            description: LEGAL_ITEM_NOTE_EN,
+          },
+          { title: "Order processing time", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Shipping fees", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Order tracking", description: LEGAL_ITEM_NOTE_EN },
+          { title: "Lost or damaged parcels", description: LEGAL_ITEM_NOTE_EN },
+          {
+            title: "Incomplete address / failed delivery",
+            description: LEGAL_ITEM_NOTE_EN,
+          },
         ],
       },
     ],

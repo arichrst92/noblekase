@@ -72,6 +72,8 @@ export const Footer: GlobalConfig = {
       defaultValue: [
         { label: "Privacy", url: "/privacy" },
         { label: "Terms", url: "/terms" },
+        { label: "Returns", url: "/returns" },
+        { label: "Shipping", url: "/shipping" },
         { label: "Sitemap", url: "/sitemap.xml" },
       ],
     },

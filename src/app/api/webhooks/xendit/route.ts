@@ -22,6 +22,12 @@ import { verifyCallbackToken } from "@/lib/xendit";
 import { createShipmentForOrder } from "@/lib/shipping";
 import { releaseStock, reserveStock } from "@/lib/stock";
 import { sendEmail } from "@/lib/email";
+import { localePath } from "@/lib/i18n";
+import {
+  orderConfirmationHtml,
+  orderConfirmationSubject,
+  orderLocale,
+} from "@/lib/orderEmail";
 
 export const maxDuration = 30;
 
@@ -127,24 +133,6 @@ async function addAdminNote(
       },
     })
     .catch(() => {});
-}
-
-function orderConfirmationEmail(order: any): string {
-  const rows = (order.items ?? [])
-    .map(
-      (i: any) =>
-        `<tr><td style="padding:4px 8px">${i.nameSnapshot} × ${i.quantity}</td><td style="padding:4px 8px;text-align:right">Rp${i.lineTotal.toLocaleString("id-ID")}</td></tr>`,
-    )
-    .join("");
-  return `
-    <div style="font-family:system-ui,sans-serif;max-width:480px">
-      <h2>Terima kasih, pesananmu sudah dibayar ✓</h2>
-      <p>Nomor pesanan: <strong>${order.orderNumber}</strong></p>
-      <table style="width:100%;border-collapse:collapse;margin:12px 0">${rows}</table>
-      <p style="text-align:right">Total: <strong>Rp${order.total.toLocaleString("id-ID")}</strong></p>
-      <p>Kami akan segera memproses pengiriman dan mengirimkan nomor resi.</p>
-      <p style="color:#888;font-size:12px">Noblekase · PT Solusi Inovasi Bangsa</p>
-    </div>`;
 }
 
 export async function POST(request: Request) {
@@ -320,23 +308,28 @@ export async function POST(request: Request) {
 
     // 4. Email konfirmasi (gagal-aman) — lewat Resend API pakai key hasil
     //    resolveIntegrations, supaya key yang diisi di CMS ikut terpakai.
-    const html = orderConfirmationEmail(order);
+    const buyerLocale = orderLocale(order.buyerLocale);
+    const site = (
+      process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"
+    ).replace(/\/$/, "");
+    const trackUrl = `${site}${localePath(buyerLocale, "/lacak")}`;
     const adminTo = process.env.ADMIN_EMAIL || integrations.emailReplyTo;
     await sendEmail({
       apiKey: integrations.resendApiKey,
       from: integrations.emailFrom,
       replyTo: integrations.emailReplyTo,
       to: order.customerEmail,
-      subject: `Pesanan ${order.orderNumber} sudah dibayar`,
-      html,
+      subject: orderConfirmationSubject(order, buyerLocale),
+      html: orderConfirmationHtml(order, buyerLocale, trackUrl),
     });
     if (adminTo) {
+      // Email admin selalu Bahasa Indonesia.
       await sendEmail({
         apiKey: integrations.resendApiKey,
         from: integrations.emailFrom,
         to: adminTo,
-        subject: `[Order baru] ${order.orderNumber} — Rp${Number(order.total).toLocaleString("id-ID")}`,
-        html,
+        subject: `[Order baru] ${order.orderNumber} — Rp${Number(order.total).toLocaleString("id-ID")}${buyerLocale === "en" ? " (EN)" : ""}`,
+        html: orderConfirmationHtml(order, "id"),
       });
     }
 

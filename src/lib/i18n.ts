@@ -307,6 +307,9 @@ const id = {
   "checkout.noRates": "Belum ada layanan kurir untuk area ini.",
   "checkout.ratesError": "Gagal memuat ongkir. Coba lagi.",
   "checkout.chooseCourier": "Pilih kurir dulu sebelum membayar.",
+  "checkout.savedAddresses": "Alamat tersimpan",
+  "checkout.useNewAddress": "Pakai alamat baru",
+  "checkout.saveAddress": "Simpan alamat ini ke akun saya",
   "checkout.priceUpdated": "Harga atau stok sebagian produk sudah berubah. Ringkasan di bawah sudah diperbarui — periksa lagi sebelum membayar.",
 
   // Lacak pesanan (Sprint 9.3)
@@ -363,6 +366,16 @@ const id = {
   "account.claimCta": "Tautkan",
   "account.claimOk": "Pesanan berhasil ditautkan.",
   "account.claimFail": "Pesanan tidak ditemukan untuk email akun ini.",
+  "account.forgotLink": "Lupa password?",
+  "account.forgotTitle": "Lupa password",
+  "account.forgotHint": "Masukkan email akunmu. Kami akan mengirim tautan untuk membuat password baru.",
+  "account.forgotCta": "Kirim tautan reset",
+  "account.forgotSent": "Bila email itu terdaftar, tautan reset sudah kami kirim. Cek kotak masuk (dan folder spam). Tautan berlaku 1 jam.",
+  "account.resetTitle": "Buat password baru",
+  "account.newPassword": "Password baru",
+  "account.resetCta": "Simpan password",
+  "account.resetFail": "Tautan tidak valid atau sudah kedaluwarsa. Minta tautan baru.",
+  "account.resetNoToken": "Tautan reset tidak lengkap. Minta tautan baru lewat halaman lupa password.",
 
   // Tentang
   "about.metaTitle": "Tentang Noblekase",
@@ -649,6 +662,9 @@ const en: Record<TranslationKey, string> = {
   "checkout.noRates": "No courier service available for this area yet.",
   "checkout.ratesError": "Failed to load shipping rates. Please try again.",
   "checkout.chooseCourier": "Choose a courier before paying.",
+  "checkout.savedAddresses": "Saved addresses",
+  "checkout.useNewAddress": "Use a new address",
+  "checkout.saveAddress": "Save this address to my account",
   "checkout.priceUpdated": "Some prices or stock levels have changed. The summary below has been updated — please review it before paying.",
 
   // Order tracking (Sprint 9.3)
@@ -704,6 +720,16 @@ const en: Record<TranslationKey, string> = {
   "account.claimCta": "Link",
   "account.claimOk": "Order linked successfully.",
   "account.claimFail": "No order found for this account's email.",
+  "account.forgotLink": "Forgot password?",
+  "account.forgotTitle": "Forgot password",
+  "account.forgotHint": "Enter your account email. We'll send you a link to set a new password.",
+  "account.forgotCta": "Send reset link",
+  "account.forgotSent": "If that email is registered, we've sent a reset link. Check your inbox (and spam folder). The link is valid for 1 hour.",
+  "account.resetTitle": "Set a new password",
+  "account.newPassword": "New password",
+  "account.resetCta": "Save password",
+  "account.resetFail": "This link is invalid or has expired. Please request a new one.",
+  "account.resetNoToken": "The reset link is incomplete. Request a new one from the forgot-password page.",
 
   "about.metaTitle": "About Noblekase",
   "about.metaDescription":

@@ -131,11 +131,11 @@
 **Goal:** Sisa fitur AI (disebut di env, belum ada kode). **→ Milestone M4**
 **Depends on:** Sprint 5
 
-- [ ] **Market Intel** — endpoint + admin UI, model `llama-3.3-70b-versatile`, flag `FEATURE_AI_MARKET_INTEL`
-- [ ] **Blog Draft AI** — generate draft artikel di admin, `FEATURE_AI_BLOG_DRAFT`
-- [ ] **Auto-Translate** — terjemahan konten (next-intl sudah terpasang), `FEATURE_AI_AUTO_TRANSLATE`
-- [ ] Shared: rate limit AI admin (`RATE_LIMIT_AI_ADMIN=10`), caching, budget tracking terpadu
-- [ ] Guardrail biaya lintas semua fitur AI
+- [x] **Market Intel** — endpoint + admin UI (AI Studio), model `llama-3.3-70b-versatile`, flag `FEATURE_AI_MARKET_INTEL` — hanya data katalog & penjualan sendiri
+- [x] **Blog Draft AI** — generate draft artikel di admin, `FEATURE_AI_BLOG_DRAFT`
+- [x] **Auto-Translate** — tombol ID → EN di sidebar Produk/Artikel/Halaman, `FEATURE_AI_AUTO_TRANSLATE`
+- [x] Shared: rate limit AI admin (`RATE_LIMIT_AI_ADMIN=10`), budget tracking terpadu (reset bulanan)
+- [x] Guardrail biaya lintas semua fitur AI
 
 **Definition of Done:** Ketiga fitur bisa di-toggle via flag & berfungsi di admin; total biaya AI termonitor.
 
@@ -213,38 +213,38 @@ Eksekusi (menunggu server):
 - Keputusan PPN & invoice resmi (konfirmasi ke akuntan — di luar ranah dev)
 
 ### Fase 9.1 — Model data & keranjang
-- [ ] Field produk: `price`, `compareAtPrice?`, `stock`, **`weightGrams`** (wajib untuk ongkir Biteship)
-- [ ] Collection `Orders`: nomor order, pembeli, alamat, snapshot item (nama+harga disalin), subtotal, ongkir, total, status bayar & fulfillment, ID Xendit/Biteship, resi, status tracking
-- [ ] Collection `Customers` (ringan, dibuat hanya bila tamu memilih simpan akun)
-- [ ] Migrasi skema baru (`pnpm payload migrate:create`)
-- [ ] Keranjang (state browser untuk tamu) + ikon keranjang di navbar
+- [x] Field produk: `price`, `compareAtPrice?`, `stock`, **`weightGrams`** (wajib untuk ongkir Biteship)
+- [x] Collection `Orders`: nomor order, pembeli, alamat, snapshot item (nama+harga disalin), subtotal, ongkir, total, status bayar & fulfillment, ID Xendit/Biteship, resi, status tracking
+- [x] Collection `Customers` (ringan, dibuat hanya bila tamu memilih simpan akun)
+- [x] Migrasi skema baru (`pnpm payload migrate:create`)
+- [x] Keranjang (state browser untuk tamu) + ikon keranjang di navbar
 
 **DoD:** Produk punya harga/stok/berat; order bisa dibuat manual di CMS; keranjang menyimpan item lintas halaman.
 
 ### Fase 9.2 — Pembayaran (Xendit)
-- [ ] Halaman checkout: ringkasan + form alamat
-- [ ] Buat Xendit Invoice → redirect ke halaman bayar
-- [ ] **Webhook Xendit + verifikasi `x-callback-token`** (cegah order dipalsukan lunas)
-- [ ] Pengurangan stok aman dari race condition saat order lunas
-- [ ] Email konfirmasi (Resend) ke pembeli & admin
+- [x] Halaman checkout: ringkasan + form alamat
+- [x] Buat Xendit Invoice → redirect ke halaman bayar
+- [x] **Webhook Xendit + verifikasi `x-callback-token`** (cegah order dipalsukan lunas)
+- [x] Pengurangan stok aman dari race condition saat order lunas
+- [x] Email konfirmasi (Resend) ke pembeli & admin
 
 **DoD:** Transaksi test Xendit lunas → order jadi `dibayar`, stok turun, email terkirim.
 
 ### Fase 9.3 — Pengiriman (Biteship)
-- [ ] Pemilih alamat yang memetakan ke area Biteship (provinsi/kota/kecamatan/kode pos)
-- [ ] Hitung ongkir real-time (`/rates`) di checkout, pelanggan pilih kurir
-- [ ] Buat order Biteship + terbitkan resi saat pembayaran lunas
-- [ ] Webhook tracking Biteship → perbarui status di `Orders`
-- [ ] Halaman lacak pesanan untuk pelanggan (via link/email)
+- [x] Pemilih alamat yang memetakan ke area Biteship (provinsi/kota/kecamatan/kode pos)
+- [x] Hitung ongkir real-time (`/rates`) di checkout, pelanggan pilih kurir
+- [x] Buat order Biteship + terbitkan resi saat pembayaran lunas
+- [x] Webhook tracking Biteship → perbarui status di `Orders`
+- [x] Halaman lacak pesanan untuk pelanggan (via link/email)
 
 **DoD:** Checkout menampilkan ongkir benar per kurir; resi terbit otomatis; status kirim terupdate.
 
 ### Fase 9.4 — Rombak positioning & halaman legal
-- [ ] Tampilkan harga di semua halaman produk & listing
-- [ ] Hapus tombol marketplace sebagai jalur beli utama; ganti dengan "Beli / Tambah ke keranjang"
-- [ ] Rombak aturan chatbot ("kami tidak jual langsung" → bantu belanja & status pesanan)
-- [ ] Tulis ulang copywriting beranda/produk/tentang — **dua bahasa**
-- [ ] Halaman kebijakan pengembalian, pengiriman, syarat jual-beli (ID & EN)
+- [x] Tampilkan harga di semua halaman produk & listing
+- [x] Hapus tombol marketplace sebagai jalur beli utama; ganti dengan "Beli / Tambah ke keranjang"
+- [x] Rombak aturan chatbot ("kami tidak jual langsung" → bantu belanja & status pesanan)
+- [x] Tulis ulang copywriting beranda/produk/tentang — **dua bahasa**
+- [x] Halaman kebijakan pengembalian, pengiriman, syarat jual-beli (ID & EN) — **kerangka**; isi hukum ditulis klien
 
 **DoD:** Tidak ada sisa pesan "beli di marketplace"; harga tampil; halaman legal lengkap dua bahasa.
 

@@ -8,7 +8,7 @@
     "devsafe": "rm -rf .next && cross-env NODE_OPTIONS=--no-deprecation next dev",
     "build": "cross-env NODE_OPTIONS=--no-deprecation next build",
     "start": "cross-env NODE_OPTIONS=--no-deprecation next start",
-    "lint": "next lint",
+    "lint": "eslint src tests",
     "format": "prettier --write .",
     "payload": "cross-env NODE_OPTIONS=--no-deprecation payload",
     "generate:types": "payload generate:types",
@@ -20,7 +20,9 @@
     "seed:content": "cross-env NODE_OPTIONS=--no-deprecation payload run src/scripts/seedContent.ts",
     "seed:translations": "cross-env NODE_OPTIONS=--no-deprecation payload run src/scripts/seedTranslations.ts",
     "create:admin": "cross-env NODE_OPTIONS=--no-deprecation payload run src/scripts/createAdmin.ts",
-    "reset:content": "cross-env NODE_OPTIONS=--no-deprecation payload run src/scripts/resetContent.ts"
+    "reset:content": "cross-env NODE_OPTIONS=--no-deprecation payload run src/scripts/resetContent.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@payloadcms/db-postgres": "^3.0.0",
@@ -64,7 +66,8 @@
     "prettier": "^3.3.3",
     "tailwindcss": "^3.4.15",
     "tsx": "^4.19.2",
-    "typescript": "5.6.3"
+    "typescript": "5.6.3",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^20.9.0 || ^22.0.0",

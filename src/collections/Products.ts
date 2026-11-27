@@ -25,6 +25,17 @@ export const Products: CollectionConfig = {
     delete: isAdminOrEditor,
   },
   fields: [
+    // Sprint 6 — tombol Auto-Translate ID → EN di sidebar edit.
+    {
+      name: "aiTranslate",
+      type: "ui",
+      admin: {
+        position: "sidebar",
+        components: {
+          Field: "@/components/admin/AITranslateButton#AITranslateButton",
+        },
+      },
+    },
     // === MAIN INFO ===
     {
       name: "name",

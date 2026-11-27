@@ -13,64 +13,21 @@
  */
 
 import Groq from "groq-sdk";
-import { getPayloadClient } from "@/lib/payload";
 import { getSiteSettings } from "@/lib/queries";
 import { resolveIntegrations } from "@/lib/integrations";
 import { retrieveContext } from "@/lib/ai/retrieve";
 import { clientKey, rateLimit } from "@/lib/ai/rateLimit";
 import { defaultLocale, isLocale, localePath, type Locale } from "@/lib/i18n";
+import { budgetExceeded, featureEnabled, recordUsage } from "@/lib/ai/budget";
 
 export const maxDuration = 30;
 
-/** Perkiraan harga Groq llama-3.1-8b-instant (USD per 1 juta token). */
-const PRICE_IN_PER_M = 0.05;
-const PRICE_OUT_PER_M = 0.08;
 
 const RATE_LIMIT = Number(process.env.RATE_LIMIT_AI_CHAT ?? 20);
 
-type ChatMessage = { role: "user" | "assistant"; content: string };
+import { sanitizeMessages, type ChatMessage } from "@/lib/ai/chatSanitize";
 
-/** Batas panjang satu pesan & jumlah riwayat yang diteruskan ke model. */
-const MAX_MESSAGE_CHARS = 1000;
-const MAX_HISTORY = 8;
 
-/**
- * Bersihkan riwayat dari browser (revisi audit). Riwayat sepenuhnya dikirim
- * klien, jadi TIDAK boleh dipercaya:
- *   - hanya role "user" / "assistant" — pesan "system" sisipan klien bisa
- *     membajak aturan asisten (prompt injection);
- *   - tiap pesan dipotong ke MAX_MESSAGE_CHARS agar biaya token terkendali;
- *   - maksimal MAX_HISTORY pesan terakhir.
- */
-function sanitizeMessages(raw: unknown): ChatMessage[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (m): m is ChatMessage =>
-        !!m &&
-        typeof m === "object" &&
-        (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string" &&
-        m.content.trim().length > 0,
-    )
-    .map((m) => ({
-      role: m.role,
-      content: m.content.trim().slice(0, MAX_MESSAGE_CHARS),
-    }))
-    .slice(-MAX_HISTORY);
-}
-
-/** Periode anggaran (YYYY-MM) menurut zona waktu Jakarta. */
-function budgetMonth(date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(date);
-  const y = parts.find((p) => p.type === "year")?.value ?? "0000";
-  const mo = parts.find((p) => p.type === "month")?.value ?? "00";
-  return `${y}-${mo}`;
-}
 
 /**
  * Pesan penjaga (rate limit, fitur mati, kuota habis) ikut dua bahasa.
@@ -182,23 +139,15 @@ export async function POST(request: Request) {
     resolveIntegrations(),
   ]);
 
-  if (settings?.chatbotEnabled === false) {
+  if (settings?.chatbotEnabled === false || !featureEnabled("FEATURE_AI_CHATBOT")) {
     return plain(guard(locale, "disabled"), 503);
   }
   if (!integrations.groqApiKey) {
     return plain(guard(locale, "notConfigured", { support: supportPath }), 503);
   }
 
-  const cap = Number(settings?.aiBudgetCapUsd ?? 0);
-  // Pemakaian otomatis "reset" saat berganti bulan: angka tersimpan hanya
-  // berlaku bila periodenya sama dengan bulan berjalan.
-  const month = budgetMonth();
-  const used =
-    (settings as { aiBudgetMonth?: string | null } | null)?.aiBudgetMonth ===
-    month
-      ? Number(settings?.aiBudgetUsedThisMonth ?? 0)
-      : 0;
-  if (cap > 0 && used >= cap) {
+  // Satu anggaran bulanan untuk semua fitur AI; otomatis reset tiap bulan.
+  if (budgetExceeded(settings as never)) {
     return plain(guard(locale, "budgetSpent", { support: supportPath }), 503);
   }
 
@@ -249,7 +198,11 @@ export async function POST(request: Request) {
         } finally {
           controller.close();
           // Catat perkiraan biaya (≈4 karakter per token).
-          void recordUsage(inputChars, outputChars);
+          void recordUsage(
+            integrations.groqModelChatbot,
+            inputChars,
+            outputChars,
+          );
         }
       },
     });
@@ -265,37 +218,5 @@ export async function POST(request: Request) {
       "Maaf, asisten sedang tidak dapat dihubungi. Coba lagi sebentar lagi.",
       502,
     );
-  }
-}
-
-/** Tambahkan perkiraan biaya ke Site Settings (gagal-aman). */
-async function recordUsage(inputChars: number, outputChars: number) {
-  try {
-    const inTokens = inputChars / 4;
-    const outTokens = outputChars / 4;
-    const cost =
-      (inTokens / 1_000_000) * PRICE_IN_PER_M +
-      (outTokens / 1_000_000) * PRICE_OUT_PER_M;
-    const payload = await getPayloadClient();
-    // Baca ulang tepat sebelum menulis (bukan nilai dari awal request) agar
-    // percakapan yang berjalan bersamaan tidak saling menimpa hitungan.
-    const current = (await payload.findGlobal({
-      slug: "site-settings" as never,
-      depth: 0,
-    })) as { aiBudgetUsedThisMonth?: number; aiBudgetMonth?: string | null };
-    const month = budgetMonth();
-    const base =
-      current?.aiBudgetMonth === month
-        ? Number(current?.aiBudgetUsedThisMonth ?? 0)
-        : 0; // bulan baru → mulai dari nol
-    await payload.updateGlobal({
-      slug: "site-settings" as never,
-      data: {
-        aiBudgetUsedThisMonth: Number((base + cost).toFixed(6)),
-        aiBudgetMonth: month,
-      } as never,
-    });
-  } catch {
-    /* pencatatan biaya tidak boleh mengganggu jawaban */
   }
 }

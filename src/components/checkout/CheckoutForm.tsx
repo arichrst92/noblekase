@@ -35,6 +35,19 @@ interface Area {
   district: string;
   postalCode: string;
 }
+interface SavedAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  addressLine: string;
+  province: string;
+  city: string;
+  district: string;
+  postalCode: string;
+  biteshipAreaId: string;
+  isDefault: boolean;
+}
 interface Rate {
   courierCompany: string;
   courierType: string;
@@ -52,6 +65,12 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
   const [priceNotice, setPriceNotice] = useState(false);
   const [quoted, setQuoted] = useState(false);
 
+  // --- Akun (opsional): prefill & alamat tersimpan ---
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedSaved, setSelectedSaved] = useState<string>("");
+  const [saveAddress, setSaveAddress] = useState(true);
+
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -63,8 +82,16 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
   });
   const set =
     (k: keyof typeof form) =>
-    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setForm((f) => ({ ...f, [k]: e.target.value }));
+      // Mengubah alamat tersimpan = alamat baru (boleh disimpan sebagai entri baru).
+      if (
+        k === "recipientName" ||
+        k === "recipientPhone" ||
+        k === "addressLine"
+      )
+        setSelectedSaved("");
+    };
 
   // --- Area tujuan ---
   const [areaQuery, setAreaQuery] = useState("");
@@ -104,6 +131,72 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
     }, 350);
     return () => clearTimeout(t);
   }, [areaQuery, area]);
+
+  // Pelanggan login → isi data pembeli & pilih alamat default otomatis.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/account/profile");
+        const data = await res.json();
+        if (cancelled || !data?.authenticated) return;
+        setLoggedIn(true);
+        setForm((f) => ({
+          ...f,
+          name: f.name || data.name || "",
+          email: f.email || data.email || "",
+          phone: f.phone || data.phone || "",
+        }));
+        const list: SavedAddress[] = Array.isArray(data.addresses)
+          ? data.addresses
+          : [];
+        setSavedAddresses(list);
+        const def = list.find((x) => x.isDefault) ?? list[0];
+        if (def) applySaved(def);
+      } catch {
+        /* tamu — abaikan */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function applySaved(addr: SavedAddress) {
+    setSelectedSaved(addr.id);
+    setForm((f) => ({
+      ...f,
+      recipientName: addr.recipientName,
+      recipientPhone: addr.phone,
+      addressLine: addr.addressLine,
+    }));
+    if (addr.biteshipAreaId) {
+      setArea({
+        id: addr.biteshipAreaId,
+        name: [addr.district, addr.city].filter(Boolean).join(", "),
+        province: addr.province,
+        city: addr.city,
+        district: addr.district,
+        postalCode: addr.postalCode,
+      });
+    } else {
+      setArea(null);
+      setAreaQuery(addr.district || addr.city);
+    }
+  }
+
+  function useNewAddress() {
+    setSelectedSaved("");
+    setForm((f) => ({
+      ...f,
+      recipientName: "",
+      recipientPhone: "",
+      addressLine: "",
+    }));
+    setArea(null);
+    setAreaQuery("");
+  }
 
   // Segarkan harga/stok keranjang dari server sekali setelah hidrasi.
   useEffect(() => {
@@ -225,6 +318,7 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
             company: courier.courierCompany,
             type: courier.courierType,
           },
+          saveAddress: loggedIn && !selectedSaved && saveAddress,
           // Angka yang DILIHAT pembeli — server menolak bila berbeda.
           expectedSubtotal: subtotal,
           expectedShippingCost: courier.price,
@@ -319,6 +413,48 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
           <h2 className="font-serif text-lg font-medium mb-4">
             {tr("checkout.shippingHeading")}
           </h2>
+          {savedAddresses.length > 0 && (
+            <div className="mb-4 space-y-2">
+              <p className="text-xs text-ink-secondary">
+                {tr("checkout.savedAddresses")}
+              </p>
+              {savedAddresses.map((addr) => (
+                <label
+                  key={addr.id}
+                  className={`flex items-start gap-2.5 border rounded-md px-3 py-2.5 cursor-pointer text-sm ${
+                    selectedSaved === addr.id
+                      ? "border-ink-primary bg-bg-warm"
+                      : "border-border-mid hover:border-ink-primary"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="savedAddress"
+                    checked={selectedSaved === addr.id}
+                    onChange={() => applySaved(addr)}
+                    className="mt-1 accent-[#F15A24]"
+                  />
+                  <span>
+                    <span className="font-medium">
+                      {addr.label || addr.recipientName}
+                    </span>
+                    <span className="block text-xs text-ink-secondary">
+                      {[addr.addressLine, addr.district, addr.city, addr.postalCode]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </span>
+                  </span>
+                </label>
+              ))}
+              <button
+                type="button"
+                onClick={useNewAddress}
+                className={`text-xs ${selectedSaved ? "text-accent hover:text-ink-primary" : "text-ink-tertiary"}`}
+              >
+                + {tr("checkout.useNewAddress")}
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={labelCls}>{tr("checkout.recipientName")}</label>
@@ -356,6 +492,7 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
                     onClick={() => {
                       setArea(null);
                       setAreaQuery("");
+                      setSelectedSaved("");
                     }}
                     className="text-xs text-accent hover:text-ink-primary shrink-0"
                   >
@@ -419,6 +556,17 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
                 {tr("checkout.addressLineHint")}
               </p>
             </div>
+            {loggedIn && !selectedSaved && (
+              <label className="sm:col-span-2 flex items-center gap-2 text-sm text-ink-secondary">
+                <input
+                  type="checkbox"
+                  checked={saveAddress}
+                  onChange={(e) => setSaveAddress(e.target.checked)}
+                  className="accent-[#F15A24]"
+                />
+                {tr("checkout.saveAddress")}
+              </label>
+            )}
             <div className="sm:col-span-2">
               <label className={labelCls}>{tr("checkout.notes")}</label>
               <textarea

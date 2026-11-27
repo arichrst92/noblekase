@@ -87,6 +87,8 @@ export default async function ProductDetailPage({
         imageUrl={product.imageUrl}
         path={localePath(locale, `/produk/detail/${product.slug}`)}
         category={product.category}
+        price={product.price}
+        stock={product.stock}
       />
       <BreadcrumbJsonLd
         items={[

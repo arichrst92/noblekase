@@ -73,6 +73,12 @@ export function LoginForm({ locale = defaultLocale }: { locale?: Locale }) {
           required
         />
       </div>
+      <Link
+        href={localePath(locale, "/akun/lupa")}
+        className="block text-xs text-ink-secondary hover:text-ink-primary -mt-2"
+      >
+        {tr("account.forgotLink")}
+      </Link>
       {error && <p className="text-sm text-accent">{error}</p>}
       <button
         type="submit"

@@ -100,6 +100,14 @@ if $DO_SEED; then
 fi
 
 # --- 5. Nyalakan aplikasi & reverse proxy ---------------------------------
+log "Memastikan folder uploads bisa ditulis container (UID 1001)"
+# Bind mount ./uploads dibuat root bila belum ada; container app berjalan
+# sebagai UID 1001, jadi tanpa ini upload gambar di admin gagal (EACCES).
+mkdir -p uploads
+if [[ "$(stat -c %u uploads 2>/dev/null || echo 1001)" != "1001" ]]; then
+  chown -R 1001:1001 uploads 2>/dev/null || sudo chown -R 1001:1001 uploads
+fi
+
 log "Menyalakan aplikasi & Caddy"
 $DC up -d
 

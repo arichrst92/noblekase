@@ -163,7 +163,9 @@ const seed = async () => {
     payload.logger.info("Lewati: halaman Tentang sudah ada");
   }
 
-  // --- 1b. Halaman legal (Privacy & Terms) — kerangka, isi wajib ditulis klien ---
+  // --- 1b. Halaman legal — KERANGKA saja. Isi final wajib ditulis klien
+  //     (tanggung jawab hukum klien, bukan teks buatan AI/dev). Sejak Sprint 9
+  //     Noblekase menjual langsung, jadi ada halaman Pengembalian & Pengiriman. ---
   const legalPages = [
     {
       slug: "privacy",
@@ -174,8 +176,9 @@ const seed = async () => {
       sections: [
         "Data yang kami kumpulkan",
         "Bagaimana data digunakan",
+        "Data pesanan & alamat pengiriman",
         "Cookie & analitik",
-        "Pihak ketiga (marketplace & layanan analitik)",
+        "Pihak ketiga (pembayaran Xendit, pengiriman Biteship, analitik)",
         "Hak Anda atas data",
         "Kontak",
       ],
@@ -185,14 +188,47 @@ const seed = async () => {
       title: "Syarat & Ketentuan",
       eyebrow: "Legal",
       intro:
-        "Ketentuan penggunaan situs Noblekase. Pembelian produk tunduk pada ketentuan masing-masing marketplace.",
+        "Ketentuan penggunaan situs dan pembelian langsung di Noblekase.",
       sections: [
         "Penggunaan situs",
         "Informasi produk & ketersediaan",
-        "Pembelian melalui marketplace",
+        "Pemesanan & pembayaran",
+        "Harga & ongkos kirim",
+        "Pengiriman",
+        "Pengembalian & refund",
         "Garansi",
         "Hak kekayaan intelektual",
         "Perubahan ketentuan",
+      ],
+    },
+    {
+      slug: "returns",
+      title: "Kebijakan Pengembalian",
+      eyebrow: "Legal",
+      intro:
+        "Ketentuan pengembalian barang dan pengembalian dana (refund) untuk pembelian di Noblekase.",
+      sections: [
+        "Syarat barang yang bisa dikembalikan",
+        "Batas waktu pengajuan",
+        "Cara mengajukan pengembalian",
+        "Biaya kirim pengembalian",
+        "Proses & lama refund",
+        "Barang rusak atau salah kirim",
+      ],
+    },
+    {
+      slug: "shipping",
+      title: "Kebijakan Pengiriman",
+      eyebrow: "Legal",
+      intro:
+        "Informasi pengiriman pesanan Noblekase: kurir, waktu proses, dan pelacakan.",
+      sections: [
+        "Area & kurir yang tersedia",
+        "Waktu proses pesanan",
+        "Ongkos kirim",
+        "Pelacakan pesanan",
+        "Paket hilang atau rusak",
+        "Alamat tidak lengkap / gagal kirim",
       ],
     },
   ];
