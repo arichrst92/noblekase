@@ -307,6 +307,7 @@ const id = {
   "checkout.noRates": "Belum ada layanan kurir untuk area ini.",
   "checkout.ratesError": "Gagal memuat ongkir. Coba lagi.",
   "checkout.chooseCourier": "Pilih kurir dulu sebelum membayar.",
+  "checkout.priceUpdated": "Harga atau stok sebagian produk sudah berubah. Ringkasan di bawah sudah diperbarui — periksa lagi sebelum membayar.",
 
   // Lacak pesanan (Sprint 9.3)
   "track.title": "Lacak Pesanan",
@@ -356,6 +357,12 @@ const id = {
   "account.mustLogin": "Masuk untuk melihat akun dan riwayat pesanan.",
   "account.processing": "Memproses…",
   "account.offerAfterCheckout": "Buat akun agar pesanan berikutnya lebih cepat dan riwayatmu tersimpan.",
+  "account.claimHeading": "Tautkan pesanan sebelumnya",
+  "account.claimHint": "Pernah belanja sebagai tamu dengan email ini? Masukkan nomor pesanannya (ada di email konfirmasi) untuk menambahkannya ke riwayat.",
+  "account.claimPlaceholder": "NBK-20260101-XXXXXX",
+  "account.claimCta": "Tautkan",
+  "account.claimOk": "Pesanan berhasil ditautkan.",
+  "account.claimFail": "Pesanan tidak ditemukan untuk email akun ini.",
 
   // Tentang
   "about.metaTitle": "Tentang Noblekase",
@@ -642,6 +649,7 @@ const en: Record<TranslationKey, string> = {
   "checkout.noRates": "No courier service available for this area yet.",
   "checkout.ratesError": "Failed to load shipping rates. Please try again.",
   "checkout.chooseCourier": "Choose a courier before paying.",
+  "checkout.priceUpdated": "Some prices or stock levels have changed. The summary below has been updated — please review it before paying.",
 
   // Order tracking (Sprint 9.3)
   "track.title": "Track Order",
@@ -690,6 +698,12 @@ const en: Record<TranslationKey, string> = {
   "account.mustLogin": "Sign in to view your account and order history.",
   "account.processing": "Processing…",
   "account.offerAfterCheckout": "Create an account to check out faster next time and keep your order history.",
+  "account.claimHeading": "Link a previous order",
+  "account.claimHint": "Shopped as a guest with this email before? Enter the order number (in your confirmation email) to add it to your history.",
+  "account.claimPlaceholder": "NBK-20260101-XXXXXX",
+  "account.claimCta": "Link",
+  "account.claimOk": "Order linked successfully.",
+  "account.claimFail": "No order found for this account's email.",
 
   "about.metaTitle": "About Noblekase",
   "about.metaDescription":

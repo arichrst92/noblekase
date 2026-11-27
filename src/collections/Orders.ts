@@ -15,6 +15,7 @@
  * `overrideAccess: true` (server-side), jadi publik tidak perlu akses tulis.
  */
 
+import { randomBytes } from "crypto";
 import type { CollectionConfig } from "payload";
 import { isAdminOrEditor } from "@/lib/access";
 
@@ -26,7 +27,13 @@ function generateOrderNumber(): string {
   ).padStart(2, "0")}`;
   // 6 karakter acak (~2 miliar kombinasi) agar tabrakan sangat kecil; constraint
   // unique tetap menjaga, tapi tabrakan akan menggagalkan checkout satu pembeli.
-  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+  // Memakai crypto (bukan Math.random) karena nomor order juga berfungsi
+  // sebagai bukti kepemilikan saat melacak & menautkan order ke akun.
+  const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const rand = Array.from(
+    randomBytes(6),
+    (b) => alphabet[b % alphabet.length],
+  ).join("");
   return `NBK-${ymd}-${rand}`;
 }
 
@@ -360,12 +367,24 @@ export const Orders: CollectionConfig = {
           wasFul !== "cancelled" && nowFul === "cancelled";
         if (!becameRefunded && !becameCancelled) return;
 
-        try {
-          const { releaseStock } = await import("@/lib/stock");
-          await releaseStock(req.payload, doc);
-        } catch {
-          /* gagal-aman: jangan gagalkan penyimpanan order */
-        }
+        // JANGAN di-await. Hook ini berjalan DI DALAM transaksi Payload yang
+        // masih memegang kunci baris order ini. releaseStock() meng-UPDATE
+        // baris yang sama lewat koneksi pool terpisah — bila ditunggu di sini,
+        // query itu menunggu commit, sedangkan commit menunggu hook selesai:
+        // deadlock, dan simpan di admin menggantung selamanya.
+        //
+        // Dengan dijadwalkan di luar alur hook, transaksi commit dulu; query
+        // pelepasan stok sempat menunggu kunci sebentar lalu jalan normal.
+        // releaseStock idempoten (klaim flag stockReleased), jadi aman.
+        const payload = req.payload;
+        const snapshot = doc;
+        setTimeout(() => {
+          import("@/lib/stock")
+            .then(({ releaseStock }) => releaseStock(payload, snapshot))
+            .catch((err) =>
+              console.error("Gagal melepas stok order (hook):", err),
+            );
+        }, 0);
       },
     ],
   },

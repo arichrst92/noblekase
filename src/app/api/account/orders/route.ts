@@ -2,9 +2,13 @@
  * /api/account/orders — riwayat pesanan milik pelanggan yang login (Fase akun).
  * Dibuat oleh: PT Solusi Inovasi Bangsa (https://ide.asia)
  *
- * Order bersifat admin-only, jadi endpoint ini mengautentikasi pelanggan dari
- * cookie-nya (payload.auth) dan hanya mengembalikan order yang email-nya sama
- * dengan email akun — mencocokkan pesanan tamu lama sekalipun.
+ * KEAMANAN (revisi audit): riwayat HANYA memuat order yang tertaut ke akun ini
+ * lewat relasi `customer`. Sebelumnya order dicocokkan lewat email, padahal
+ * email akun tidak diverifikasi — siapa pun bisa mendaftar memakai email orang
+ * lain lalu melihat pesanannya.
+ *
+ * Order tamu lama bisa ditautkan lewat /api/account/orders/claim dengan nomor
+ * order (bukti kepemilikan: nomor itu hanya dikirim ke email pembeli).
  */
 
 import { NextResponse } from "next/server";
@@ -22,12 +26,11 @@ export async function GET(request: Request) {
     );
   }
 
-  const email = (user as { email?: string }).email?.toLowerCase();
-  if (!email) return NextResponse.json({ authenticated: true, orders: [] });
+  const email = (user as { email?: string }).email?.toLowerCase() ?? "";
 
   const found = await payload.find({
     collection: "orders",
-    where: { customerEmail: { equals: email } },
+    where: { customer: { equals: user.id } },
     sort: "-createdAt",
     limit: 50,
     depth: 0,

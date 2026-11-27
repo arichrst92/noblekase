@@ -5,7 +5,7 @@
  */
 
 import type { CollectionConfig } from "payload";
-import { isSuperAdmin } from "@/lib/access";
+import { cmsRole, isCmsUser, isSuperAdmin } from "@/lib/access";
 
 export const Users: CollectionConfig = {
   slug: "users",
@@ -24,24 +24,30 @@ export const Users: CollectionConfig = {
     group: "System",
   },
   access: {
+    // KEAMANAN: semua aturan di sini WAJIB memastikan yang login adalah akun
+    // admin CMS (collection "users"), bukan pelanggan. Pelanggan id 1 dan
+    // super admin id 1 punya id yang sama — tanpa isCmsUser(), pelanggan bisa
+    // membaca & mengubah email/password admin lewat /api/users/1.
+    //
     // Least privilege: super admin melihat semua user; peran lain hanya
     // dirinya sendiri (mencegah kebocoran daftar email antar-pengguna CMS).
     read: ({ req: { user } }) => {
-      if (!user) return false;
-      if ((user as { role?: string }).role === "superAdmin") return true;
+      if (!isCmsUser(user)) return false;
+      if (cmsRole(user) === "superAdmin") return true;
       return { id: { equals: user.id } };
     },
     create: isSuperAdmin,
-    update: ({ req: { user }, id }) => {
-      if (!user) return false;
+    update: ({ req: { user } }) => {
+      if (!isCmsUser(user)) return false;
       // Super admin can edit anyone
-      if ((user as any).role === "superAdmin") return true;
-      // Other users can only edit themselves
-      return user.id === id;
+      if (cmsRole(user) === "superAdmin") return true;
+      // Peran lain hanya dirinya sendiri — dibatasi lewat Where (bukan
+      // perbandingan id manual) supaya berlaku juga untuk update massal.
+      return { id: { equals: user.id } };
     },
     delete: isSuperAdmin,
     // Admin panel access — inline karena signature lebih ketat (boolean only, no Where)
-    admin: ({ req: { user } }) => Boolean(user),
+    admin: ({ req: { user } }) => isCmsUser(user),
   },
   fields: [
     {
@@ -60,10 +66,8 @@ export const Users: CollectionConfig = {
         { label: "SEO Analyst", value: "seoAnalyst" },
       ],
       access: {
-        update: ({ req: { user } }) => {
-          // Only Super Admin can change roles
-          return Boolean(user && (user as any).role === "superAdmin");
-        },
+        // Only Super Admin can change roles
+        update: ({ req: { user } }) => cmsRole(user) === "superAdmin",
       },
       admin: {
         description: "Super Admin: full access. Content Editor: konten + produk. SEO Analyst: laporan SEO + edit meta.",

@@ -46,6 +46,20 @@ interface CartContextValue {
   setQuantity: (slug: string, qty: number) => void;
   remove: (slug: string) => void;
   clear: () => void;
+  /**
+   * Terapkan harga/nama/stok terkini dari server (/api/cart/quote). Item yang
+   * tidak tersedia atau stoknya habis dibuang; kuantitas dipangkas ke stok.
+   * Mengembalikan true bila ada yang berubah (untuk menampilkan pemberitahuan).
+   */
+  sync: (
+    quote: {
+      slug: string;
+      name: string;
+      price: number;
+      stock: number;
+      available: boolean;
+    }[],
+  ) => boolean;
   /** Hidrasi selesai — mencegah mismatch SSR/klien saat render pertama. */
   hydrated: boolean;
 }
@@ -136,6 +150,43 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clear = useCallback(() => setItems([]), []);
 
+  const sync = useCallback<CartContextValue["sync"]>(
+    (quote) => {
+      const q = new Map(quote.map((p) => [p.slug, p]));
+      let changed = false;
+      const next: CartItem[] = [];
+      for (const i of items) {
+        const p = q.get(i.slug);
+        if (!p) {
+          next.push(i); // tidak ditanyakan — biarkan
+          continue;
+        }
+        if (!p.available || p.stock <= 0) {
+          changed = true; // dibuang dari keranjang
+          continue;
+        }
+        const quantity = Math.min(i.quantity, p.stock);
+        if (
+          p.price !== i.price ||
+          quantity !== i.quantity ||
+          (p.name && p.name !== i.name)
+        ) {
+          changed = true;
+        }
+        next.push({
+          ...i,
+          name: p.name || i.name,
+          price: p.price,
+          maxStock: p.stock,
+          quantity,
+        });
+      }
+      if (changed) setItems(next);
+      return changed;
+    },
+    [items],
+  );
+
   const { count, subtotal, totalWeightGrams } = useMemo(() => {
     return items.reduce(
       (acc, i) => {
@@ -157,6 +208,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setQuantity,
     remove,
     clear,
+    sync,
     hydrated,
   };
 

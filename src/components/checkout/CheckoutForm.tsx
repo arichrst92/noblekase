@@ -6,8 +6,14 @@
  *   1. Pembeli mengetik area tujuan → autocomplete Biteship (/api/shipping/areas).
  *   2. Setelah area dipilih, ongkir dihitung (/api/shipping/rates) dan daftar
  *      kurir muncul untuk dipilih.
- *   3. Submit ke /api/checkout — server MENGHITUNG ULANG harga & ongkir, jadi
- *      angka dari form ini hanya untuk tampilan.
+ *   3. Submit ke /api/checkout — server MENGHITUNG ULANG harga & ongkir.
+ *
+ * Sinkron harga (revisi audit): keranjang menyimpan harga saat produk
+ * ditambahkan. Saat halaman ini dibuka, harga/stok disegarkan dari server
+ * (/api/cart/quote), dan saat submit form mengirim subtotal & ongkir yang
+ * DILIHAT pembeli. Bila berbeda dengan hitungan server, checkout ditolak dan
+ * angka di layar diperbarui — pembeli tidak pernah ditagih angka yang belum
+ * pernah ia lihat.
  *
  * Provinsi/kota/kecamatan/kode pos diturunkan dari area terpilih, bukan diisi
  * manual — supaya cocok persis dengan area id yang dipakai Biteship.
@@ -40,9 +46,11 @@ interface Rate {
 
 export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
   const tr = translator(locale);
-  const { items, subtotal, hydrated } = useCart();
+  const { items, subtotal, hydrated, sync } = useCart();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [priceNotice, setPriceNotice] = useState(false);
+  const [quoted, setQuoted] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -96,6 +104,29 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
     }, 350);
     return () => clearTimeout(t);
   }, [areaQuery, area]);
+
+  // Segarkan harga/stok keranjang dari server sekali setelah hidrasi.
+  useEffect(() => {
+    if (!hydrated || quoted) return;
+    setQuoted(true);
+    if (items.length === 0) return;
+    (async () => {
+      try {
+        const res = await fetch("/api/cart/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ locale, slugs: items.map((i) => i.slug) }),
+        });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.products) && sync(data.products)) {
+          setPriceNotice(true);
+        }
+      } catch {
+        /* gagal-aman: server tetap memeriksa saat submit */
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, quoted]);
 
   // Hitung ongkir setiap kali area atau isi keranjang berubah.
   useEffect(() => {
@@ -194,9 +225,30 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
             company: courier.courierCompany,
             type: courier.courierType,
           },
+          // Angka yang DILIHAT pembeli — server menolak bila berbeda.
+          expectedSubtotal: subtotal,
+          expectedShippingCost: courier.price,
         }),
       });
       const data = await res.json();
+      if (res.status === 409 && data?.code === "price-changed") {
+        // Harga produk berubah: perbarui keranjang & minta konfirmasi ulang.
+        if (Array.isArray(data.quote)) sync(data.quote);
+        setPriceNotice(true);
+        setError(data?.error || tr("checkout.priceUpdated"));
+        setSubmitting(false);
+        return;
+      }
+      if (res.status === 409 && Array.isArray(data?.rates)) {
+        // Ongkir berubah: tampilkan tarif baru, pembeli memilih ulang.
+        setRates(
+          [...data.rates].sort((a: Rate, b: Rate) => a.price - b.price),
+        );
+        setCourier(null);
+        setError(data?.error || tr("checkout.errorGeneric"));
+        setSubmitting(false);
+        return;
+      }
       if (!res.ok) {
         setError(
           Array.isArray(data?.problems) && data.problems.length
@@ -455,6 +507,14 @@ export function CheckoutForm({ locale = defaultLocale }: { locale?: Locale }) {
           <h2 className="font-serif text-lg font-medium mb-4">
             {tr("checkout.summaryHeading")}
           </h2>
+          {priceNotice && (
+            <p
+              className="mb-4 text-xs text-ink-secondary bg-bg-warm border border-border-mid rounded-md px-3 py-2"
+              role="status"
+            >
+              {tr("checkout.priceUpdated")}
+            </p>
+          )}
           <ul className="space-y-2 mb-4">
             {items.map((i) => (
               <li key={i.slug} className="flex justify-between gap-3 text-sm">

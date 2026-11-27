@@ -44,25 +44,58 @@ export function AccountDashboard({
   const [name, setName] = useState("");
   const [orders, setOrders] = useState<AccountOrder[]>([]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch("/api/account/orders");
-        if (res.status === 401) {
-          setAuthed(false);
-        } else {
-          const data = await res.json();
-          setAuthed(true);
-          setName(data.name ?? "");
-          setOrders(Array.isArray(data.orders) ? data.orders : []);
-        }
-      } catch {
+  const [claimNumber, setClaimNumber] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimMsg, setClaimMsg] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  async function loadOrders() {
+    try {
+      const res = await fetch("/api/account/orders");
+      if (res.status === 401) {
         setAuthed(false);
-      } finally {
-        setLoading(false);
+      } else {
+        const data = await res.json();
+        setAuthed(true);
+        setName(data.name ?? "");
+        setOrders(Array.isArray(data.orders) ? data.orders : []);
       }
-    })();
+    } catch {
+      setAuthed(false);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadOrders();
   }, []);
+
+  async function claim(e: React.FormEvent) {
+    e.preventDefault();
+    if (!claimNumber.trim()) return;
+    setClaimBusy(true);
+    setClaimMsg(null);
+    try {
+      const res = await fetch("/api/account/orders/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderNumber: claimNumber }),
+      });
+      if (res.ok) {
+        setClaimMsg({ ok: true, text: tr("account.claimOk") });
+        setClaimNumber("");
+        await loadOrders();
+      } else {
+        setClaimMsg({ ok: false, text: tr("account.claimFail") });
+      }
+    } catch {
+      setClaimMsg({ ok: false, text: tr("account.claimFail") });
+    } finally {
+      setClaimBusy(false);
+    }
+  }
 
   async function logout() {
     await fetch("/api/customers/logout", { method: "POST" }).catch(() => {});
@@ -151,6 +184,37 @@ export function AccountDashboard({
           ))}
         </ul>
       )}
+
+      {/* Tautkan order tamu lama — riwayat hanya memuat order tertaut. */}
+      <div className="mt-10 pt-8 border-t border-border-light">
+        <h3 className="font-medium mb-1">{tr("account.claimHeading")}</h3>
+        <p className="text-sm text-ink-secondary mb-3">
+          {tr("account.claimHint")}
+        </p>
+        <form onSubmit={claim} className="flex gap-2">
+          <input
+            type="text"
+            value={claimNumber}
+            onChange={(e) => setClaimNumber(e.target.value)}
+            placeholder={tr("account.claimPlaceholder")}
+            className="flex-1 border border-border-light rounded-md px-3 py-2 text-sm bg-white font-mono"
+          />
+          <button
+            type="submit"
+            disabled={claimBusy}
+            className="bg-ink-primary text-bg-base px-4 py-2 rounded-md text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50"
+          >
+            {claimBusy ? tr("account.processing") : tr("account.claimCta")}
+          </button>
+        </form>
+        {claimMsg && (
+          <p
+            className={`text-sm mt-2 ${claimMsg.ok ? "text-accent" : "text-red-600"}`}
+          >
+            {claimMsg.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -3,8 +3,8 @@
  * Dibuat oleh: PT Solusi Inovasi Bangsa (https://ide.asia)
  *
  * Membuat akun lewat /api/account/register, lalu login otomatis dan pindah ke
- * halaman akun. Email yang sama dengan pesanan tamu sebelumnya otomatis
- * memunculkan riwayatnya (dicocokkan per email).
+ * halaman akun. Bila dibuka dari halaman sukses checkout (?order=…), order
+ * tersebut otomatis ditautkan ke akun baru (lihat /api/account/orders/claim).
  */
 
 "use client";
@@ -62,6 +62,18 @@ export function RegisterForm({ locale = defaultLocale }: { locale?: Locale }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password: form.password }),
       });
+      // Datang dari halaman sukses checkout (?order=…)? Tautkan order itu ke
+      // akun baru. Server tetap memeriksa email order = email akun.
+      const pendingOrder = new URLSearchParams(window.location.search).get(
+        "order",
+      );
+      if (pendingOrder) {
+        await fetch("/api/account/orders/claim", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderNumber: pendingOrder }),
+        }).catch(() => {});
+      }
       router.push(localePath(locale, "/akun"));
       router.refresh();
     } catch {

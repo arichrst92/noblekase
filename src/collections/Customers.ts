@@ -14,19 +14,15 @@
  */
 
 import type { CollectionConfig } from "payload";
-import { isAdminOrEditor } from "@/lib/access";
+import { cmsRole, isAdminOrEditor } from "@/lib/access";
 
 /** Admin CMS, atau pelanggan itu sendiri. */
 const adminOrSelf = ({ req: { user } }: { req: { user: unknown } }) => {
-  const u = user as {
-    id?: string | number;
-    role?: string;
-    collection?: string;
-  } | null;
-  if (!u) return false;
-  if (u.role === "superAdmin" || u.role === "contentEditor") return true;
+  const role = cmsRole(user);
+  if (role === "superAdmin" || role === "contentEditor") return true;
+  const u = user as { id?: string | number; collection?: string } | null;
   // Pelanggan hanya boleh dokumen miliknya sendiri.
-  if (u.collection === "customers") return { id: { equals: u.id } };
+  if (u?.collection === "customers") return { id: { equals: u.id } };
   return false;
 };
 

@@ -46,6 +46,13 @@ interface CheckoutBody {
   };
   /** Kurir yang dipilih pembeli; ongkirnya DIHITUNG ULANG di server. */
   courier?: { company?: string; type?: string };
+  /**
+   * Subtotal & ongkir yang DILIHAT pembeli di layar. Bila berbeda dengan
+   * hitungan server, checkout ditolak (409) supaya pembeli tidak ditagih angka
+   * yang belum pernah ia lihat (mis. harga diubah admin setelah masuk keranjang).
+   */
+  expectedSubtotal?: number;
+  expectedShippingCost?: number;
   locale?: string;
 }
 
@@ -76,6 +83,8 @@ const MSG: Record<Locale, Record<string, string>> = {
       "Pengiriman belum dikonfigurasi. Hubungi kami lewat halaman Dukungan.",
     shipItemsProblem: "Sebagian item tidak bisa dikirim.",
     rateChanged: "Ongkir untuk kurir ini sudah berubah. Pilih ulang kurirnya.",
+    priceChanged:
+      "Harga sebagian produk sudah berubah. Periksa ringkasan terbaru sebelum membayar.",
     rateFailed: "Gagal menghitung ongkir. Coba lagi.",
     createFailed: "Gagal membuat pesanan. Coba lagi.",
     invoiceFailed: "Gagal menyiapkan pembayaran. Coba lagi.",
@@ -111,6 +120,8 @@ const MSG: Record<Locale, Record<string, string>> = {
     shipItemsProblem: "Some items cannot be shipped.",
     rateChanged:
       "The rate for this courier changed. Please reselect a courier.",
+    priceChanged:
+      "Some product prices have changed. Please review the updated summary before paying.",
     rateFailed: "Failed to calculate shipping. Please try again.",
     createFailed: "Failed to create the order. Please try again.",
     invoiceFailed: "Failed to set up payment. Please try again.",
@@ -168,6 +179,10 @@ export async function POST(request: Request) {
   if (items.length === 0) return bad(m(locale, "emptyCart"));
 
   const c = body.customer ?? {};
+  // Email dinormalisasi: pelacakan & penautan order membandingkan email dalam
+  // huruf kecil. Tanpa ini, pembeli yang mengetik "Budi@Gmail.com" tidak
+  // akan pernah bisa melacak pesanannya.
+  if (typeof c.email === "string") c.email = c.email.trim().toLowerCase();
   const a = body.shippingAddress ?? {};
   const required: [string | undefined, string][] = [
     [c.name, m(locale, "fName")],
@@ -266,6 +281,28 @@ export async function POST(request: Request) {
   if (orderItems.length === 0) return bad(m(locale, "noItems"));
 
   const subtotal = orderItems.reduce((s, i) => s + i.lineTotal, 0);
+
+  // Harga di layar pembeli harus sama dengan harga database saat ini.
+  if (
+    typeof body.expectedSubtotal === "number" &&
+    body.expectedSubtotal !== subtotal
+  ) {
+    const quote = slugs.map((slug) => {
+      const p: any = bySlug.get(slug);
+      const price = typeof p?.price === "number" ? p.price : 0;
+      return {
+        slug,
+        name: p?.name ?? "",
+        price,
+        stock: typeof p?.stock === "number" ? p.stock : 0,
+        available: Boolean(p) && price > 0,
+      };
+    });
+    return bad(m(locale, "priceChanged"), 409, {
+      code: "price-changed",
+      quote,
+    });
+  }
   const totalWeight = orderItems.reduce(
     (s, i) => s + i.weightGrams * i.quantity,
     0,
@@ -305,7 +342,13 @@ export async function POST(request: Request) {
         r.courierCompany === body.courier!.company &&
         r.courierType === body.courier!.type,
     );
-    if (!chosen) {
+    // Kurir masih ada tapi tarifnya berubah sejak pembeli memilih — sama
+    // seperti kurir hilang: minta pilih ulang, jangan diam-diam pakai harga baru.
+    if (
+      !chosen ||
+      (typeof body.expectedShippingCost === "number" &&
+        chosen.price !== body.expectedShippingCost)
+    ) {
       // Tarif berubah / kurir tak lagi tersedia — minta pembeli memilih ulang
       // daripada diam-diam memakai harga lama.
       return bad(m(locale, "rateChanged"), 409, { rates });

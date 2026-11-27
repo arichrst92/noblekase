@@ -56,7 +56,7 @@ function SuccessInner() {
             {tr("account.offerAfterCheckout")}
           </p>
           <Link
-            href={localePath(locale, "/akun/daftar")}
+            href={`${localePath(locale, "/akun/daftar")}${order ? `?order=${encodeURIComponent(order)}` : ""}`}
             className="text-sm font-medium text-accent hover:text-ink-primary"
           >
             {tr("account.registerCta")} →
