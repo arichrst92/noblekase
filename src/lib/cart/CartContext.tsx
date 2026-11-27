@@ -24,6 +24,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { MAX_QTY_PER_ITEM } from "@/lib/commerce";
 
 export interface CartItem {
   slug: string;
@@ -111,7 +112,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, hydrated]);
 
   const clampQty = (qty: number, maxStock?: number) => {
-    const n = Math.max(1, Math.floor(qty));
+    const n = Math.min(MAX_QTY_PER_ITEM, Math.max(1, Math.floor(qty)));
     if (maxStock != null && maxStock > 0) return Math.min(n, maxStock);
     return n;
   };
@@ -165,7 +166,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           changed = true; // dibuang dari keranjang
           continue;
         }
-        const quantity = Math.min(i.quantity, p.stock);
+        const quantity = Math.min(i.quantity, p.stock, MAX_QTY_PER_ITEM);
         if (
           p.price !== i.price ||
           quantity !== i.quantity ||

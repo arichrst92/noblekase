@@ -23,6 +23,12 @@ import { getShippingConfig, loadRateItems } from "@/lib/shipping";
 import { reserveStock, releaseStock, restoreItems } from "@/lib/stock";
 import { defaultLocale, isLocale, localePath, type Locale } from "@/lib/i18n";
 import { clientKey, rateLimit } from "@/lib/ai/rateLimit";
+import {
+  INVOICE_DURATION_SECONDS,
+  MAX_LINES_PER_ORDER,
+  MAX_QTY_PER_ITEM,
+} from "@/lib/commerce";
+import { maybeSweepStaleOrders } from "@/lib/orderSweeper";
 
 export const maxDuration = 30;
 
@@ -74,6 +80,7 @@ const MSG: Record<Locale, Record<string, string>> = {
     tooMany: "Terlalu banyak permintaan. Coba lagi sebentar.",
     invalid: "Permintaan tidak valid.",
     emptyCart: "Keranjang kosong.",
+    tooMuchQty: "Maksimal {max} unit per produk dan {lines} produk per pesanan.",
     missing: "Lengkapi dulu: {fields}.",
     payNotConfigured:
       "Pembayaran belum dikonfigurasi. Hubungi kami lewat halaman Dukungan.",
@@ -110,6 +117,7 @@ const MSG: Record<Locale, Record<string, string>> = {
     tooMany: "Too many requests. Please try again shortly.",
     invalid: "Invalid request.",
     emptyCart: "Your cart is empty.",
+    tooMuchQty: "Maximum {max} units per product and {lines} products per order.",
     missing: "Please complete: {fields}.",
     payNotConfigured:
       "Payments are not configured yet. Please reach us via the Support page.",
@@ -177,6 +185,19 @@ export async function POST(request: Request) {
       i.quantity > 0,
   );
   if (items.length === 0) return bad(m(locale, "emptyCart"));
+  // Cegah "penyanderaan" stok: kuantitas & jumlah baris dibatasi.
+  if (
+    items.length > MAX_LINES_PER_ORDER ||
+    items.some((i) => i.quantity > MAX_QTY_PER_ITEM) ||
+    new Set(items.map((i) => i.slug)).size !== items.length
+  ) {
+    return bad(
+      m(locale, "tooMuchQty", {
+        max: MAX_QTY_PER_ITEM,
+        lines: MAX_LINES_PER_ORDER,
+      }),
+    );
+  }
 
   const c = body.customer ?? {};
   // Email dinormalisasi: pelacakan & penautan order membandingkan email dalam
@@ -206,6 +227,10 @@ export async function POST(request: Request) {
 
   const payload = await getPayloadClient();
   const integrations = await resolveIntegrations();
+
+  // Jaring pengaman: kembalikan stok order pending yang sudah basi (dibatasi
+  // sekali per 5 menit, tidak memperlambat checkout ini).
+  maybeSweepStaleOrders(payload);
 
   if (!integrations.xenditSecretKey) {
     return bad(m(locale, "payNotConfigured"), 503);
@@ -441,6 +466,7 @@ export async function POST(request: Request) {
       description: `Pesanan ${order.orderNumber} — Noblekase`,
       successRedirectUrl: successUrl,
       failureRedirectUrl: failureUrl,
+      invoiceDuration: INVOICE_DURATION_SECONDS,
       items: orderItems.map((i) => ({
         name: i.nameSnapshot,
         quantity: i.quantity,

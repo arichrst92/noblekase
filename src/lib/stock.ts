@@ -119,6 +119,7 @@ export async function reserveStock(
         collection: "products",
         id: id as any,
         overrideAccess: true,
+        context: { allowStockWrite: true },
         data: { stock: current - qty },
       });
       done.push({ id, qty });
@@ -166,6 +167,7 @@ async function restoreOne(payload: Payload, id: number | string, qty: number) {
     collection: "products",
     id: id as any,
     overrideAccess: true,
+    context: { allowStockWrite: true },
     data: { stock: current + qty },
   });
 }

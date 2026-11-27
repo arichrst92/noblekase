@@ -13,6 +13,7 @@ import { getRates } from "@/lib/biteship";
 import { getShippingConfig, loadRateItems } from "@/lib/shipping";
 import { defaultLocale, isLocale } from "@/lib/i18n";
 import { clientKey, rateLimit } from "@/lib/ai/rateLimit";
+import { MAX_LINES_PER_ORDER, MAX_QTY_PER_ITEM } from "@/lib/commerce";
 
 export const maxDuration = 30;
 
@@ -42,8 +43,9 @@ export async function POST(request: Request) {
       i &&
       typeof i.slug === "string" &&
       Number.isInteger(i.quantity) &&
-      i.quantity > 0,
-  );
+      i.quantity > 0 &&
+      i.quantity <= MAX_QTY_PER_ITEM,
+  ).slice(0, MAX_LINES_PER_ORDER);
   if (!destinationAreaId)
     return NextResponse.json(
       { error: "no-destination", rates: [] },

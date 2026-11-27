@@ -935,20 +935,38 @@ menang atas catch-all Payload (pola yang sama dengan `/api/search` & `/api/ai/ch
 
 - **Reservasi stok:** stok dikurangi atomik **saat checkout**, bukan saat bayar.
   Dua pembeli tidak bisa sama-sama mengambil unit terakhir.
+- Maksimal **10 unit per produk** dan 30 produk per order (`src/lib/commerce.ts`)
+  supaya satu orang tidak bisa menahan seluruh stok.
 - Order yang **kedaluwarsa/gagal** otomatis mengembalikan stok (via webhook).
-  Checkout yang ditinggalkan menahan stok sampai invoice Xendit kedaluwarsa
-  (default 24 jam), lalu dilepas otomatis.
+  Invoice berlaku **2 jam**; checkout yang ditinggalkan menahan stok selama itu.
+- **Jaring pengaman (sweeper):** bila webhook EXPIRED tidak pernah sampai, order
+  `pending` yang lebih tua dari 2 jam + 30 menit dikedaluwarsakan dan stoknya
+  dilepas. Invoice di Xendit dimatikan dulu; bila Xendit menolak (mis. sudah
+  dibayar), order dilewati. Sweeper jalan otomatis saat ada checkout (maks. tiap
+  5 menit) **dan** wajib dipasang sebagai cron — lihat 10.7.
+- **Stok di admin read-only.** Ubah lewat field **Penyesuaian stok** (`+10` barang
+  masuk, `-2` koreksi), yang dihitung dari stok terbaru di database — sehingga
+  penjualan yang terjadi saat form terbuka tidak tertimpa.
 - **Refund / batal:** ubah `paymentStatus` ke `refunded` atau `fulfillmentStatus`
   ke `cancelled` di admin → stok dikembalikan otomatis (sekali, dijaga flag
-  `stockReleased`). Refund uang-nya sendiri dilakukan di dashboard Xendit, bukan
-  dari sini.
+  `stockReleased`). Bila order dibatalkan sebelum dibayar, invoice Xendit-nya
+  ikut dimatikan. Refund uang-nya sendiri dilakukan di dashboard Xendit.
+- **Dibayar setelah dibatalkan:** order tidak berubah jadi `paid`, barang tidak
+  dikirim, dan admin mendapat catatan + email "Perlu refund". **Dibayar setelah
+  kedaluwarsa:** stok diambil ulang; bila sudah habis, resi tidak dibuat dan
+  admin diberi catatan.
 
 ### 10.5 Akun pelanggan
 
 Collection `customers` adalah collection auth **kedua** (terpisah dari `users`
 admin). Pelanggan daftar/masuk di `/akun/daftar` & `/akun/masuk`; mereka tidak
-pernah bisa masuk panel `/admin`. Riwayat pesanan dicocokkan per email, jadi
-tidak perlu konfigurasi tambahan di server.
+pernah bisa masuk panel `/admin`. Riwayat pesanan hanya memuat order yang
+**tertaut** ke akun (checkout saat login, daftar dari halaman sukses checkout,
+atau tautkan manual dengan nomor pesanan di halaman akun — email order harus
+sama dengan email akun). Tidak perlu konfigurasi tambahan di server.
+
+> Admin dan pelanggan memakai cookie login yang sama. Saat UAT, pakai browser
+> (atau jendela privat) terpisah untuk admin dan pelanggan.
 
 ### 10.6 UAT transaksi
 
@@ -956,6 +974,19 @@ Sebelum mengumumkan toko, lakukan satu transaksi **test** end-to-end dengan key
 TEST: tambah ke keranjang → checkout → bayar (kartu test Xendit) → cek order jadi
 `paid` di admin → cek resi terbit → lacak di `/lacak`. Lalu ganti ke key LIVE dan
 ulangi dengan nominal kecil + refund. Checklist lengkap di `docs/UAT-CHECKLIST.md`.
+
+### 10.7 Cron sweeper order basi (wajib)
+
+Isi `CRON_SECRET` di `.env` (acak panjang: `openssl rand -hex 32`), rebuild app,
+lalu pasang cron di VPS (`crontab -e`):
+
+```cron
+*/15 * * * * curl -fsS -X POST -H "Authorization: Bearer ISI_CRON_SECRET" https://noblekase.co.id/api/cron/expire-orders >/dev/null 2>&1
+```
+
+Uji manual: perintah `curl` yang sama tanpa `>/dev/null` harus membalas JSON
+`{"checked":…,"expired":…,"skipped":…}`. Balasan `503 not-configured` berarti
+`CRON_SECRET` belum terbaca container.
 
 ---
 

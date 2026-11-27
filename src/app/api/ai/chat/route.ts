@@ -30,6 +30,48 @@ const RATE_LIMIT = Number(process.env.RATE_LIMIT_AI_CHAT ?? 20);
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
+/** Batas panjang satu pesan & jumlah riwayat yang diteruskan ke model. */
+const MAX_MESSAGE_CHARS = 1000;
+const MAX_HISTORY = 8;
+
+/**
+ * Bersihkan riwayat dari browser (revisi audit). Riwayat sepenuhnya dikirim
+ * klien, jadi TIDAK boleh dipercaya:
+ *   - hanya role "user" / "assistant" — pesan "system" sisipan klien bisa
+ *     membajak aturan asisten (prompt injection);
+ *   - tiap pesan dipotong ke MAX_MESSAGE_CHARS agar biaya token terkendali;
+ *   - maksimal MAX_HISTORY pesan terakhir.
+ */
+function sanitizeMessages(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (m): m is ChatMessage =>
+        !!m &&
+        typeof m === "object" &&
+        (m.role === "user" || m.role === "assistant") &&
+        typeof m.content === "string" &&
+        m.content.trim().length > 0,
+    )
+    .map((m) => ({
+      role: m.role,
+      content: m.content.trim().slice(0, MAX_MESSAGE_CHARS),
+    }))
+    .slice(-MAX_HISTORY);
+}
+
+/** Periode anggaran (YYYY-MM) menurut zona waktu Jakarta. */
+function budgetMonth(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === "year")?.value ?? "0000";
+  const mo = parts.find((p) => p.type === "month")?.value ?? "00";
+  return `${y}-${mo}`;
+}
+
 /**
  * Pesan penjaga (rate limit, fitur mati, kuota habis) ikut dua bahasa.
  * Tidak lewat kamus UI di src/lib/i18n.ts karena beberapa di antaranya
@@ -109,10 +151,10 @@ export async function POST(request: Request) {
   let locale: Locale = defaultLocale;
   try {
     const body = (await request.json()) as {
-      messages?: ChatMessage[];
+      messages?: unknown;
       locale?: string;
     };
-    messages = (body.messages ?? []).slice(-8); // batasi riwayat
+    messages = sanitizeMessages(body.messages);
     if (isLocale(body.locale)) locale = body.locale;
   } catch {
     return plain(guard(defaultLocale, "invalid"), 400);
@@ -129,10 +171,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const question = [...messages]
-    .reverse()
-    .find((m) => m.role === "user")
-    ?.content?.trim();
+  // Pesan terakhir harus dari pembeli.
+  const last = messages[messages.length - 1];
+  const question = last?.role === "user" ? last.content : "";
   if (!question) return plain(guard(locale, "emptyQuestion"), 400);
 
   // 2. Feature flag + 3. API key + 4. anggaran
@@ -149,7 +190,14 @@ export async function POST(request: Request) {
   }
 
   const cap = Number(settings?.aiBudgetCapUsd ?? 0);
-  const used = Number(settings?.aiBudgetUsedThisMonth ?? 0);
+  // Pemakaian otomatis "reset" saat berganti bulan: angka tersimpan hanya
+  // berlaku bila periodenya sama dengan bulan berjalan.
+  const month = budgetMonth();
+  const used =
+    (settings as { aiBudgetMonth?: string | null } | null)?.aiBudgetMonth ===
+    month
+      ? Number(settings?.aiBudgetUsedThisMonth ?? 0)
+      : 0;
   if (cap > 0 && used >= cap) {
     return plain(guard(locale, "budgetSpent", { support: supportPath }), 503);
   }
@@ -159,6 +207,11 @@ export async function POST(request: Request) {
   const siteName = settings?.siteName ?? "Noblekase";
 
   const groq = new Groq({ apiKey: integrations.groqApiKey });
+  const sysPrompt = systemPrompt(siteName, context, locale);
+  // Biaya input dihitung dari SEMUA yang dikirim ke model, bukan hanya
+  // pertanyaan terakhir.
+  const inputChars =
+    sysPrompt.length + messages.reduce((n, m) => n + m.content.length, 0);
 
   try {
     const completion = await groq.chat.completions.create({
@@ -167,7 +220,7 @@ export async function POST(request: Request) {
       max_tokens: 500,
       stream: true,
       messages: [
-        { role: "system", content: systemPrompt(siteName, context, locale) },
+        { role: "system", content: sysPrompt },
         ...messages.map((m) => ({ role: m.role, content: m.content })),
       ],
     });
@@ -187,12 +240,16 @@ export async function POST(request: Request) {
           }
         } catch {
           controller.enqueue(
-            encoder.encode("\n\n(Maaf, koneksi ke asisten terputus.)"),
+            encoder.encode(
+              locale === "en"
+                ? "\n\n(Sorry, the connection to the assistant was lost.)"
+                : "\n\n(Maaf, koneksi ke asisten terputus.)",
+            ),
           );
         } finally {
           controller.close();
           // Catat perkiraan biaya (≈4 karakter per token).
-          void recordUsage(context.length + question.length, outputChars, used);
+          void recordUsage(inputChars, outputChars);
         }
       },
     });
@@ -212,11 +269,7 @@ export async function POST(request: Request) {
 }
 
 /** Tambahkan perkiraan biaya ke Site Settings (gagal-aman). */
-async function recordUsage(
-  inputChars: number,
-  outputChars: number,
-  previousUsed: number,
-) {
+async function recordUsage(inputChars: number, outputChars: number) {
   try {
     const inTokens = inputChars / 4;
     const outTokens = outputChars / 4;
@@ -224,10 +277,22 @@ async function recordUsage(
       (inTokens / 1_000_000) * PRICE_IN_PER_M +
       (outTokens / 1_000_000) * PRICE_OUT_PER_M;
     const payload = await getPayloadClient();
+    // Baca ulang tepat sebelum menulis (bukan nilai dari awal request) agar
+    // percakapan yang berjalan bersamaan tidak saling menimpa hitungan.
+    const current = (await payload.findGlobal({
+      slug: "site-settings" as never,
+      depth: 0,
+    })) as { aiBudgetUsedThisMonth?: number; aiBudgetMonth?: string | null };
+    const month = budgetMonth();
+    const base =
+      current?.aiBudgetMonth === month
+        ? Number(current?.aiBudgetUsedThisMonth ?? 0)
+        : 0; // bulan baru → mulai dari nol
     await payload.updateGlobal({
       slug: "site-settings" as never,
       data: {
-        aiBudgetUsedThisMonth: Number((previousUsed + cost).toFixed(6)),
+        aiBudgetUsedThisMonth: Number((base + cost).toFixed(6)),
+        aiBudgetMonth: month,
       } as never,
     });
   } catch {

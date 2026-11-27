@@ -18,6 +18,7 @@ import { useCart } from "@/lib/cart/CartContext";
 import { formatRupiah } from "@/lib/format";
 import { defaultLocale, localePath, translator, type Locale } from "@/lib/i18n";
 import { SmartImage as Image } from "@/components/media/SmartImage";
+import { MAX_QTY_PER_ITEM } from "@/lib/commerce";
 
 export function CartButton({ locale = defaultLocale }: { locale?: Locale }) {
   const tr = translator(locale);
@@ -149,8 +150,9 @@ export function CartButton({ locale = defaultLocale }: { locale?: Locale }) {
                                 setQuantity(item.slug, item.quantity + 1)
                               }
                               disabled={
-                                item.maxStock != null &&
-                                item.quantity >= item.maxStock
+                                item.quantity >= MAX_QTY_PER_ITEM ||
+                                (item.maxStock != null &&
+                                  item.quantity >= item.maxStock)
                               }
                               aria-label="+"
                               className="p-1.5 text-ink-secondary hover:text-ink-primary disabled:text-ink-tertiary disabled:cursor-not-allowed"

@@ -146,8 +146,25 @@ export const Products: CollectionConfig = {
               defaultValue: 0,
               min: 0,
               admin: {
+                // Read-only (revisi audit): stok berubah terus karena penjualan.
+                // Bila admin mengetik angka absolut di form yang sudah terbuka
+                // lama, penjualan yang terjadi sementara itu akan tertimpa.
+                // Perubahan stok dilakukan lewat "Penyesuaian stok" di bawah.
+                readOnly: true,
                 description:
-                  "Jumlah stok tersedia. 0 = habis (tombol beli dinonaktifkan).",
+                  "Stok tersedia saat ini (otomatis berkurang saat checkout, kembali bila pembayaran batal). 0 = habis.",
+              },
+            },
+            {
+              // Field virtual — tidak disimpan di database, hanya dibaca hook
+              // beforeChange lalu diterapkan ke stok TERKINI dari database.
+              name: "stockAdjustment",
+              type: "number",
+              virtual: true,
+              admin: {
+                description:
+                  "Penyesuaian stok: isi +10 untuk barang masuk, -2 untuk koreksi/rusak, lalu simpan. Dihitung dari stok terbaru di database, bukan angka yang tampil di layar.",
+                step: 1,
               },
             },
             {
@@ -501,6 +518,31 @@ export const Products: CollectionConfig = {
   ],
   hooks: {
     beforeChange: [
+      // Stok hanya berubah lewat penyesuaian relatif (lihat field stock).
+      ({ data, originalDoc, operation, context, req }) => {
+        // Jalur internal (lib/stock.ts) boleh menulis stok absolut.
+        if ((context as { allowStockWrite?: boolean })?.allowStockWrite)
+          return data;
+
+        const rawAdj =
+          (data as { stockAdjustment?: unknown }).stockAdjustment ??
+          (req.data as { stockAdjustment?: unknown } | undefined)
+            ?.stockAdjustment;
+        const adj = Number(rawAdj);
+        const delta = Number.isFinite(adj) ? Math.trunc(adj) : 0;
+        delete (data as { stockAdjustment?: unknown }).stockAdjustment;
+
+        if (operation === "update") {
+          // Abaikan angka stok dari form (bisa basi); pakai nilai database.
+          const current =
+            typeof originalDoc?.stock === "number" ? originalDoc.stock : 0;
+          data.stock = Math.max(0, current + delta);
+        } else if (operation === "create") {
+          const base = typeof data.stock === "number" ? data.stock : 0;
+          data.stock = Math.max(0, base + delta);
+        }
+        return data;
+      },
       ({ data, operation }) => {
         if (operation === "create" || operation === "update") {
           if (data.status === "published" && !data.publishedAt) {

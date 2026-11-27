@@ -196,7 +196,18 @@ export const SiteSettings: GlobalConfig = {
               defaultValue: 0,
               admin: {
                 readOnly: true,
-                description: "Total biaya AI bulan ini (auto-update).",
+                description:
+                  "Total biaya AI bulan ini (auto-update). Otomatis mulai dari 0 saat berganti bulan.",
+              },
+            },
+            {
+              // Periode (YYYY-MM, WIB) milik angka di atas. Bila berbeda dengan
+              // bulan berjalan, pemakaian dianggap 0 — inilah reset bulanan.
+              name: "aiBudgetMonth",
+              type: "text",
+              admin: {
+                readOnly: true,
+                description: "Periode pemakaian di atas (YYYY-MM).",
               },
             },
           ],

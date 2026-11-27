@@ -20,28 +20,39 @@ import { getPayloadClient } from "@/lib/payload";
 import { resolveIntegrations } from "@/lib/integrations";
 import { verifyCallbackToken } from "@/lib/xendit";
 import { createShipmentForOrder } from "@/lib/shipping";
-import { releaseStock } from "@/lib/stock";
+import { releaseStock, reserveStock } from "@/lib/stock";
 import { sendEmail } from "@/lib/email";
 
 export const maxDuration = 30;
 
+type ClaimResult =
+  | { kind: "claimed"; stockWasReleased: boolean }
+  | { kind: "duplicate" }
+  | { kind: "blocked" };
+
 /**
- * Klaim order jadi "paid" secara ATOMIK. Mengembalikan true hanya bila
- * callback INI yang berhasil mengubah status dari non-paid → paid; callback
- * duplikat/berbarengan mendapat false dan harus berhenti.
+ * Klaim order jadi "paid" secara ATOMIK. Hanya SATU callback yang mendapat
+ * "claimed"; callback duplikat/berbarengan mendapat "duplicate".
  *
- * Nama kolom mengikuti Payload postgres (snake_case): orders.payment_status.
- * Bila pool tidak tersedia, jatuh ke read-then-write (celah race kecil, hanya
- * dipakai sebagai upaya terakhir).
+ * Revisi audit: order yang sudah DIBATALKAN admin atau DI-REFUND tidak boleh
+ * berubah jadi paid (stoknya sudah dikembalikan — bisa terjual dua kali).
+ * Untuk itu hasilnya "blocked" dan admin diberi catatan untuk refund manual.
+ * Order expired/failed tetap boleh diklaim, tapi pemanggil harus me-reserve
+ * ulang stoknya (stockWasReleased = true).
+ *
+ * Nama kolom mengikuti Payload postgres (snake_case).
  */
 async function claimOrderPaid(
   payload: Awaited<ReturnType<typeof getPayloadClient>>,
-  orderId: number | string,
-): Promise<boolean> {
+  order: any,
+): Promise<ClaimResult> {
   const pool = (
     payload.db as unknown as {
       pool?: {
-        query: (q: string, v: unknown[]) => Promise<{ rowCount: number }>;
+        query: (
+          q: string,
+          v: unknown[],
+        ) => Promise<{ rowCount: number; rows: Record<string, unknown>[] }>;
       };
     }
   ).pool;
@@ -49,10 +60,28 @@ async function claimOrderPaid(
   if (pool) {
     try {
       const r = await pool.query(
-        "UPDATE orders SET payment_status = 'paid' WHERE id = $1 AND payment_status <> 'paid'",
-        [orderId],
+        `UPDATE orders SET payment_status = 'paid'
+           WHERE id = $1
+             AND payment_status NOT IN ('paid', 'refunded')
+             AND (fulfillment_status IS NULL OR fulfillment_status <> 'cancelled')
+         RETURNING stock_released`,
+        [order.id],
       );
-      return r.rowCount === 1;
+      if (r.rowCount === 1) {
+        return {
+          kind: "claimed",
+          stockWasReleased: r.rows[0]?.stock_released === true,
+        };
+      }
+      // Tidak terklaim: duplikat (sudah paid) atau diblokir (batal/refund).
+      const cur = await pool.query(
+        "SELECT payment_status, fulfillment_status FROM orders WHERE id = $1",
+        [order.id],
+      );
+      const row = cur.rows[0] ?? {};
+      return row.payment_status === "paid"
+        ? { kind: "duplicate" }
+        : { kind: "blocked" };
     } catch {
       /* jatuh ke jalur non-atomik */
     }
@@ -61,20 +90,43 @@ async function claimOrderPaid(
   try {
     const cur: any = await payload.findByID({
       collection: "orders",
-      id: orderId as any,
+      id: order.id,
       depth: 0,
+      overrideAccess: true,
     });
-    if (cur?.paymentStatus === "paid") return false;
+    if (cur?.paymentStatus === "paid") return { kind: "duplicate" };
+    if (
+      cur?.paymentStatus === "refunded" ||
+      cur?.fulfillmentStatus === "cancelled"
+    )
+      return { kind: "blocked" };
     await payload.update({
       collection: "orders",
-      id: orderId as any,
+      id: order.id,
       overrideAccess: true,
       data: { paymentStatus: "paid" },
     });
-    return true;
+    return { kind: "claimed", stockWasReleased: cur?.stockReleased === true };
   } catch {
-    return false;
+    return { kind: "duplicate" };
   }
+}
+
+async function addAdminNote(
+  payload: Awaited<ReturnType<typeof getPayloadClient>>,
+  order: any,
+  note: string,
+) {
+  await payload
+    .update({
+      collection: "orders",
+      id: order.id,
+      overrideAccess: true,
+      data: {
+        adminNotes: `${order.adminNotes ? order.adminNotes + "\n" : ""}${note}`,
+      },
+    })
+    .catch(() => {});
 }
 
 function orderConfirmationEmail(order: any): string {
@@ -159,8 +211,53 @@ export async function POST(request: Request) {
     // di atas. Dua callback PAID yang datang bersamaan sama-sama lolos cek
     // baca, tapi hanya SATU yang rowCount-nya 1 di sini; yang kalah berhenti,
     // sehingga stok, resi, dan email tidak diproses dua kali.
-    const claimed = await claimOrderPaid(payload, order.id);
-    if (!claimed) return NextResponse.json({ received: true });
+    const claim = await claimOrderPaid(payload, order);
+    if (claim.kind === "duplicate") return NextResponse.json({ received: true });
+    if (claim.kind === "blocked") {
+      // Uang masuk untuk order yang sudah dibatalkan/di-refund — JANGAN kirim
+      // barang; admin harus mengembalikan dana secara manual di dashboard Xendit.
+      await addAdminNote(
+        payload,
+        order,
+        `⚠ Pembayaran DITERIMA (${event?.paid_amount ?? event?.amount ?? "?"}) untuk order yang sudah dibatalkan/di-refund. Barang TIDAK dikirim — lakukan refund manual di Xendit.`,
+      );
+      const adminTo = process.env.ADMIN_EMAIL || integrations.emailReplyTo;
+      if (adminTo) {
+        await sendEmail({
+          apiKey: integrations.resendApiKey,
+          from: integrations.emailFrom,
+          to: adminTo,
+          subject: `[Perlu refund] ${order.orderNumber} dibayar setelah dibatalkan`,
+          html: `<p>Order <strong>${order.orderNumber}</strong> menerima pembayaran padahal sudah dibatalkan/di-refund. Barang tidak dikirim otomatis. Lakukan refund manual di dashboard Xendit.</p>`,
+        });
+      }
+      return NextResponse.json({ received: true });
+    }
+
+    // Order sempat expired/failed (stok sudah dilepas) lalu tetap terbayar —
+    // ambil ulang stoknya. Bila stok sudah keburu terjual ke orang lain, jangan
+    // buat resi; admin yang memutuskan (kirim belakangan atau refund).
+    let canShip = true;
+    if (claim.stockWasReleased) {
+      const again = await reserveStock(payload, order.items ?? []);
+      if (again.ok) {
+        await payload
+          .update({
+            collection: "orders",
+            id: order.id,
+            overrideAccess: true,
+            data: { stockReleased: false } as unknown as Record<string, unknown>,
+          })
+          .catch(() => {});
+      } else {
+        canShip = false;
+        await addAdminNote(
+          payload,
+          order,
+          `⚠ Dibayar setelah kedaluwarsa, tapi stok "${again.insufficient ?? "?"}" sudah habis. Resi TIDAK dibuat — hubungi pembeli atau refund.`,
+        );
+      }
+    }
 
     // Lengkapi metadata pembayaran (idempoten).
     await payload
@@ -185,38 +282,40 @@ export async function POST(request: Request) {
 
     // 3. Buat resi Biteship (gagal-aman — kegagalan dicatat, tidak membatalkan
     //    pembayaran yang sudah masuk).
-    try {
-      const shipment = await createShipmentForOrder(
-        payload,
-        integrations.biteshipApiKey,
-        order,
-      );
-      await payload.update({
-        collection: "orders",
-        id: order.id,
-        overrideAccess: true,
-        data: {
-          fulfillmentStatus: "processing",
-          shipping: {
-            ...(order.shipping ?? {}),
-            biteshipOrderId: shipment.id,
-            waybillId: shipment.waybillId ?? order.shipping?.waybillId,
-            trackingStatus: shipment.status ?? undefined,
-          },
-        },
-      });
-    } catch (err) {
-      console.error("Gagal buat resi Biteship:", err);
-      await payload
-        .update({
+    if (canShip) {
+      try {
+        const shipment = await createShipmentForOrder(
+          payload,
+          integrations.biteshipApiKey,
+          order,
+        );
+        await payload.update({
           collection: "orders",
           id: order.id,
           overrideAccess: true,
           data: {
-            adminNotes: `${order.adminNotes ? order.adminNotes + "\n" : ""}⚠ Resi Biteship gagal dibuat otomatis: ${err instanceof Error ? err.message : "error"}. Buat manual.`,
+            fulfillmentStatus: "processing",
+            shipping: {
+              ...(order.shipping ?? {}),
+              biteshipOrderId: shipment.id,
+              waybillId: shipment.waybillId ?? order.shipping?.waybillId,
+              trackingStatus: shipment.status ?? undefined,
+            },
           },
-        })
-        .catch(() => {});
+        });
+      } catch (err) {
+        console.error("Gagal buat resi Biteship:", err);
+        await payload
+          .update({
+            collection: "orders",
+            id: order.id,
+            overrideAccess: true,
+            data: {
+              adminNotes: `${order.adminNotes ? order.adminNotes + "\n" : ""}⚠ Resi Biteship gagal dibuat otomatis: ${err instanceof Error ? err.message : "error"}. Buat manual.`,
+            },
+          })
+          .catch(() => {});
+      }
     }
 
     // 4. Email konfirmasi (gagal-aman) — lewat Resend API pakai key hasil

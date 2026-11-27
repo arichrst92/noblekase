@@ -90,6 +90,36 @@ export async function createInvoice(
 }
 
 /**
+ * Matikan invoice di Xendit supaya tidak bisa dibayar lagi (dipakai saat order
+ * dibatalkan admin atau dianggap basi oleh sweeper).
+ *
+ *   "expired"  — invoice berhasil dimatikan (atau memang sudah expired)
+ *   "notfound" — invoice tidak dikenal Xendit
+ *   "error"    — gagal / ditolak (mis. invoice SUDAH DIBAYAR) — pemanggil
+ *                tidak boleh menganggap order batal.
+ */
+export async function expireInvoice(
+  secretKey: string,
+  invoiceId: string,
+): Promise<"expired" | "notfound" | "error"> {
+  const auth = Buffer.from(`${secretKey}:`).toString("base64");
+  try {
+    const res = await fetch(
+      `${XENDIT_API}/invoices/${encodeURIComponent(invoiceId)}/expire!`,
+      { method: "POST", headers: { Authorization: `Basic ${auth}` } },
+    );
+    if (res.status === 404) return "notfound";
+    if (!res.ok) return "error";
+    const data = (await res.json().catch(() => ({}))) as { status?: string };
+    return String(data.status ?? "").toUpperCase() === "EXPIRED"
+      ? "expired"
+      : "error";
+  } catch {
+    return "error";
+  }
+}
+
+/**
  * Bandingkan token callback dengan token verifikasi secara aman.
  * Keduanya di-hash dulu agar perbandingan panjang-tetap (timingSafeEqual
  * melempar bila panjang berbeda).

@@ -379,11 +379,39 @@ export const Orders: CollectionConfig = {
         const payload = req.payload;
         const snapshot = doc;
         setTimeout(() => {
-          import("@/lib/stock")
-            .then(({ releaseStock }) => releaseStock(payload, snapshot))
-            .catch((err) =>
-              console.error("Gagal melepas stok order (hook):", err),
-            );
+          void (async () => {
+            try {
+              // Order dibatalkan sebelum dibayar: matikan invoice Xendit dulu
+              // supaya pembeli tidak bisa membayar order yang sudah batal.
+              const invoiceId = (
+                snapshot as { payment?: { xenditInvoiceId?: string } }
+              ).payment?.xenditInvoiceId;
+              if (
+                becameCancelled &&
+                (snapshot as { paymentStatus?: string }).paymentStatus ===
+                  "pending" &&
+                invoiceId
+              ) {
+                const [{ resolveIntegrations }, { expireInvoice }] =
+                  await Promise.all([
+                    import("@/lib/integrations"),
+                    import("@/lib/xendit"),
+                  ]);
+                const { xenditSecretKey } = await resolveIntegrations();
+                if (xenditSecretKey) {
+                  const r = await expireInvoice(xenditSecretKey, invoiceId);
+                  if (r === "error")
+                    console.warn(
+                      `Invoice ${invoiceId} gagal dimatikan saat order dibatalkan — mungkin sudah dibayar.`,
+                    );
+                }
+              }
+              const { releaseStock } = await import("@/lib/stock");
+              await releaseStock(payload, snapshot);
+            } catch (err) {
+              console.error("Gagal memproses pembatalan order (hook):", err);
+            }
+          })();
         }, 0);
       },
     ],
